@@ -1,6 +1,7 @@
 """检查和安装更新。只换 comfy_mobile 自己的文件，不碰 ComfyUI、模型、图片，也不碰密钥。
 
 发新版：改好代码，在 version.json 的 history 最前面加一条，version 改成一样的，推到 GitHub 就行。
+版本号带 -dev 的是开发版，不检查也不安装更新，免得被正式版盖掉。上线时记得去掉。
 """
 import asyncio
 import io
@@ -33,6 +34,7 @@ def _parse(raw):
 
 
 def _number(text):
+    text = text.removesuffix("-dev")
     if not re.fullmatch(r"\d+(\.\d+){1,3}", text):
         raise ValueError(f"bad version: {text}")
     return tuple(int(n) for n in text.split("."))
@@ -44,6 +46,10 @@ def current():
             return _parse(f.read())["version"]
     except (OSError, ValueError, KeyError, TypeError):
         return "0.0"
+
+
+def is_dev():
+    return current().endswith("-dev")
 
 
 def _get(url, limit, wait):
@@ -130,6 +136,8 @@ def _swap(files):
 
 def _install():
     global _restart
+    if is_dev():
+        return {"state": "dev", "version": current(), "restart": _restart}
     files = _unpack(_get(PACK, LIMIT, 60))
     version = _parse(files["version.json"].decode("utf-8"))["version"]
     if _number(version) <= _number(current()):
@@ -141,6 +149,8 @@ def _install():
 
 
 def _check():
+    if is_dev():
+        return {"state": "dev", "version": current(), "restart": _restart}
     data = _parse(_get(INFO, 200_000, 15).decode("utf-8"))
     mine = _number(current())
     news = [{"version": h["version"], "date": str(h.get("date", "")), "notes": [str(n) for n in h.get("notes", [])]}

@@ -252,6 +252,7 @@
       <p class="hint"><b id="version">出图</b><br><span id="updateText" role="status"></span></p>
       <div class="news" id="updateNews"></div>
       <button type="button" class="free" id="updateGo">检查更新</button>
+      <label class="switch"><span><b>更新公告</b><small>有新版本时，打开页面会弹出更新内容</small></span><input type="checkbox" id="updateAsk"></label>
     </div>
   </dialog>
 
@@ -270,6 +271,14 @@
     <button type="button" id="erasePhone">只从手机移走</button>
     <button type="button" id="eraseBoth" class="danger">电脑上也删</button>
     <button type="button" id="eraseCancel">取消</button>
+  </dialog>
+
+  <dialog id="updateBox" class="sheet update" tabindex="-1" aria-label="发现新版本">
+    <div class="news" id="noticeNews"></div>
+    <label class="never" id="noticeMute"><input type="checkbox" id="noticeNever"><span>以后不再提示<small>仅在选择“暂不更新”时生效</small></span></label>
+    <p class="hint" id="noticeText" role="status"></p>
+    <button type="button" class="fill" id="noticeGo">立即更新</button>
+    <button type="button" id="noticeLater">暂不更新</button>
   </dialog>
 
   <dialog id="cover" class="cover" aria-label="已隐藏"><button type="button" id="coverOff"><span>轻点恢复</span></button></dialog>

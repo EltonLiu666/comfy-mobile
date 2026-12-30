@@ -1,11 +1,13 @@
-// 版本和更新：每天悄悄查一次，有新版就在“设置”上点个小圆点。要不要装由用户决定
+// 版本和更新：每天悄悄查一次，有新版就弹出公告，并在“设置”上点个小圆点。要不要装由用户决定
 const $ = (id) => document.getElementById(id);
 const DAY = 24 * 3600 * 1000;
 let use = {};       // 外面给的 busy()、restart(做完之后)、reload()
 let next = "";      // 按钮现在做什么："" 检查，"install" 安装，"restart" 重启
 
-const ago = () => { try { return Date.now() - (Number(localStorage.getItem("updateChecked")) || 0); } catch { return 0; } };
-const say = (text) => { $("updateText").textContent = text; };
+const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 存不了就下次再说 */ } };
+const ago = (k) => Date.now() - (Number(read(k)) || 0);
+const say = (text) => { $("updateText").textContent = $("noticeText").textContent = text; };
 
 async function ask(path) {
   const r = await fetch(`/m/api/update/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -17,19 +19,45 @@ async function ask(path) {
 function become(what) {
   next = what;
   $("updateGo").textContent = { "": "检查更新", install: "立即更新", restart: "重启并完成更新" }[what];
+  $("noticeGo").textContent = what === "restart" ? "重启并完成更新" : "立即更新";
+  $("noticeLater").textContent = what === "restart" ? "稍后重启" : "暂不更新";
+  $("noticeMute").hidden = what === "restart";
   $("updateGo").classList.toggle("fill", Boolean(what));
   $("settingsOpen").classList.toggle("dot", Boolean(what));
 }
 
-function news(list) {
-  $("updateNews").replaceChildren(...list.flatMap((v) => {
+// 新版本的更新内容，跳过几个版本就都列出来
+function list(news, title) {
+  return news.flatMap((v) => {
     const notes = document.createElement("ul");
     notes.append(...v.notes.map((n) => Object.assign(document.createElement("li"), { textContent: n })));
-    return [Object.assign(document.createElement("h3"), { textContent: `${v.version}${v.date ? `（${v.date}）` : ""}` }), notes];
-  }));
+    return [Object.assign(document.createElement("h3"), { textContent: title(v) }), notes];
+  });
+}
+
+const news = (all) => $("updateNews").replaceChildren(...list(all, (v) => `${v.version}${v.date ? `（${v.date}）` : ""}`));
+
+// 打开页面时弹的公告。正锁着、或者开着别的窗口就等一等，不抢
+let waiting = 0;
+function announce(r) {
+  if (read("updateMute") || ago("updateLater") < DAY) return;
+  clearInterval(waiting);
+  const pop = () => {
+    if (document.querySelector("dialog[open]") || document.documentElement.classList.contains("locked")) return;
+    clearInterval(waiting);
+    if (next !== "install") return;   // 等的时候已经在设置里装好了
+    $("noticeNews").replaceChildren(...list(r.news, (v) => `v${v.version} 更新：`));
+    $("noticeText").textContent = "";
+    $("noticeNever").checked = false;
+    $("updateBox").showModal();
+    $("updateBox").focus();
+  };
+  waiting = setInterval(pop, 1000);
+  pop();
 }
 
 const WRONG = {
+  dev: "开发版，不接收在线更新",
   old: "需要先重启一次 ComfyUI，才能使用在线更新",
   offline: "暂时无法连接 GitHub，请检查电脑的网络后重试",
   locked: "文件正被其他程序占用，已恢复到更新前的版本。请稍后重试",
@@ -38,6 +66,7 @@ const WRONG = {
 
 function show(r, quiet) {
   if (r.version) $("version").textContent = `版本 ${r.version}`;
+  $("updateGo").hidden = Boolean(r.version?.endsWith("-dev")) && !r.restart;
   if (r.restart) { become("restart"); say("新版本已安装，重启 ComfyUI 后生效"); return; }
   if (r.state === "new") { become("install"); news(r.news); say(`发现新版本 ${r.latest}`); return; }
   become("");
@@ -49,14 +78,18 @@ function show(r, quiet) {
 async function check(quiet) {
   if (!quiet) say("正在检查");
   const r = await ask("check");
-  if (["new", "latest"].includes(r.state)) try { localStorage.setItem("updateChecked", String(Date.now())); } catch { /* 存不了就下次再查 */ }
+  if (["new", "latest"].includes(r.state)) {
+    write("updateChecked", Date.now());
+    write("updateFound", r.state === "new" ? r : null);   // 记下来，下次打开不用再查也知道有新版
+  }
   show(r, quiet);
+  if (quiet && r.state === "new") announce(r);
 }
 
 async function install() {
   say("正在下载并安装，请不要关闭电脑上的 ComfyUI");
   const r = await ask("install");
-  if (r.state !== "ok") return show(r);
+  if (r.state !== "ok") return r.state in WRONG ? say(WRONG[r.state]) : show(r);   // 没装成就留着按钮，可以再点
   $("version").textContent = `版本 ${r.version}`;
   news([]);
   if (r.restart) { become("restart"); say("新版本已安装，重启 ComfyUI 后生效"); return; }
@@ -70,20 +103,38 @@ export async function connected() {
   try {
     const r = await fetch("/m/api/version", { cache: "no-store" });
     if (!r.ok) return say(WRONG.old);
-    show({ ...(await r.json()), state: "" }, true);
-    if (!next && ago() > DAY) await check(true);
+    const now = await r.json(), found = read("updateFound");
+    show({ ...now, state: "" }, true);
+    if ($("updateGo").hidden) return say(WRONG.dev);
+    if (next) return;
+    if (ago("updateChecked") > DAY) return await check(true);
+    if (found?.version === now.version) { show(found, true); announce(found); }
   } catch { /* 没查成，下次再说 */ }
 }
 
 export function start(actions) {
   use = actions;
-  $("updateGo").onclick = async () => {
-    $("updateGo").disabled = true;
+  const act = async () => {
+    const buttons = [$("updateGo"), $("noticeGo"), $("noticeLater")];
+    for (const b of buttons) b.disabled = true;
     try {
       if (next === "restart") await use.restart(say);
       else if (next === "install") await install();
       else await check();
     } catch { say("电脑没有回应，请稍后重试"); }
-    $("updateGo").disabled = false;
+    for (const b of buttons) b.disabled = false;
   };
+  $("updateGo").onclick = $("noticeGo").onclick = act;
+  // 不更新：勾了就以后都不弹，没勾明天再提醒。设置里的检查更新和小圆点照旧
+  $("noticeLater").onclick = () => {
+    if (next === "install") {
+      if ($("noticeNever").checked) write("updateMute", true);
+      else write("updateLater", Date.now());
+    }
+    $("updateAsk").checked = !read("updateMute");
+    $("updateBox").close();
+  };
+  $("updateBox").addEventListener("cancel", (e) => { e.preventDefault(); if (!$("noticeLater").disabled) $("noticeLater").click(); });
+  $("updateAsk").checked = !read("updateMute");
+  $("updateAsk").onchange = () => { write("updateMute", !$("updateAsk").checked); write("updateLater", 0); };
 }
