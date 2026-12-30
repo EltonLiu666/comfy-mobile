@@ -35,6 +35,14 @@ export function pairPrompt(p) {
   return { scene: [...heads, tidy(p.scene)].filter(Boolean).join(", "), words };
 }
 
+// txt 里“不要”的词，出图时临时接在负面词后面，用户写的负面词一个字都不动
+// 画面或角色词里自己写了的就不挡，免得跟新衣服打架；负面词里本来就有的不重复加
+export function avoidWords(p) {
+  const wanted = tidy([p.character, p.scene, p.lora2 ? p.character2 : ""].join(",")).toLowerCase();
+  const already = new Set(tidy(p.negative).toLowerCase().split(", "));
+  return [...new Set(tidy(p.avoid ?? "").split(", "))].filter((w) => w && !wanted.includes(w.toLowerCase()) && !already.has(w.toLowerCase())).join(", ");
+}
+
 // 文件名带上时间，电脑上删了图，新图也不会用到旧名字
 function stamp() {
   const d = new Date(), two = (n) => String(n).padStart(2, "0");
@@ -56,7 +64,7 @@ export function buildWorkflow(p, seed) {
   const g = {
     1: { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: p.ckpt } },
     3: { class_type: "CLIPTextEncode", inputs: { clip, text: positivePrompt(p) } },
-    4: { class_type: "CLIPTextEncode", inputs: { clip, text: tidy(p.negative) } },
+    4: { class_type: "CLIPTextEncode", inputs: { clip, text: [tidy(p.negative), avoidWords(p)].filter(Boolean).join(", ") } },
     5: { class_type: "EmptyLatentImage", inputs: { width, height, batch_size: 1 } },
     6: { class_type: "KSampler", inputs: { ...sampler, latent_image: ["5", 0], steps: p.steps, denoise: 1 } },
     7: { class_type: "VAEDecodeTiled", inputs: { samples: ["6", 0], vae, ...tiles } },
@@ -97,7 +105,7 @@ const CLOTHES = /\b(dress|clothes|clothing|outfit|costume|uniform|armou?r|bodysu
 
 const HEADWEAR = /\b(hair ?(ornament|flower|ribbon|bow|clip|pin|band|stick)s?|headband|headpiece|headdress|veil|tiara|crown)\b/i;
 
-// 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”，没写这些就整段当角色词。
+// 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”“不要：”，没写这些就整段当角色词。
 // 一个 LoRA 有几套衣服时，每套前面单独一行写 [名字]
 export function parseNote(text) {
   const parts = text.split(/^[ \t\uFEFF]*[\[【]([^\]】\r\n]+)[\]】][ \t]*\r?$/m);
@@ -105,15 +113,17 @@ export function parseNote(text) {
   const sets = [];
   for (let i = 1; i < parts.length; i += 2) {
     const set = parseSet(parts[i + 1]);
-    sets.push({ name: parts[i].trim(), words: set.words, strength: set.strength ?? base.strength });
+    sets.push({ name: parts[i].trim(), words: set.words, strength: set.strength ?? base.strength, avoid: set.avoid || base.avoid });
   }
   // 没分套的，自动分出两种换装：都去掉衣服的词，一种留头饰，一种连头饰也去掉
   if (!sets.length && base.words) {
     const body = base.words.split(", ").filter((w) => !CLOTHES.test(w)).join(", ");
-    sets.push({ name: "原装", words: base.words, strength: base.strength });
+    // 去掉的词同时放进“不要”，强度就能高一点，脸和发色不容易走样
+    const without = (words) => [base.avoid, ...base.words.split(", ").filter((w) => !words.split(", ").includes(w))].filter(Boolean).join(", ");
+    sets.push({ name: "原装", words: base.words, strength: base.strength, avoid: base.avoid });
     const bare = body.split(", ").filter((w) => !HEADWEAR.test(w)).join(", ");
-    if (bare !== body) sets.push({ name: "换装 留头饰", words: body, strength: Math.min(base.strength ?? 0.8, 0.65) });
-    sets.push({ name: "彻底换装", words: bare, strength: Math.min(base.strength ?? 0.8, 0.55) });
+    if (bare !== body) sets.push({ name: "换装 留头饰", words: body, strength: Math.min(base.strength ?? 0.8, 0.75), avoid: without(body) });
+    sets.push({ name: "彻底换装", words: bare, strength: Math.min(base.strength ?? 0.8, 0.75), avoid: without(bare) });
   }
   return { ...base, sets };
 }
@@ -124,6 +134,7 @@ function parseSet(text) {
   const traits = get("特征词|特征|提示词|prompt");
   const weight = get("强度|权重|推荐权重|weight|strength");
   const strength = parseFloat(weight);
-  const words = trigger || traits ? tidy(`${trigger}, ${traits}`) : weight ? "" : tidy(text);
-  return { words, strength: strength >= 0 && strength <= 1.2 ? strength : null };
+  const avoid = tidy(get("不要|避开|avoid"));
+  const words = trigger || traits ? tidy(`${trigger}, ${traits}`) : weight || avoid ? "" : tidy(text);
+  return { words, avoid, strength: strength >= 0 && strength <= 1.2 ? strength : null };
 }

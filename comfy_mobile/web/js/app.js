@@ -6,7 +6,7 @@ import * as lock from "./lock.js";
 import * as characters from "./characters.js";
 import * as library from "./library.js";
 import * as polish from "./polish.js";
-import { DEFAULTS, buildWorkflow, parseNote, tidy } from "./workflow.js";
+import { DEFAULTS, avoidWords, buildWorkflow, parseNote, tidy } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -66,6 +66,11 @@ function sync() {
   $("strengthRow").hidden = known || !p.lora;
   $("picked").textContent = p.known ? `已选：${p.known.zh}` : "这些角色底模本来就会画，不用 LoRA。";
   $("charHint").textContent = known ? (p.known ? "已自动填好，可以补衣服" : "") : p.lora && notes[p.lora] !== undefined ? "来自同名 txt，可以改" : "";
+  p.avoid = avoidOf();
+  const avoid = avoidWords(p);
+  $("charAvoid").hidden = !avoid;
+  $("charAvoid").textContent = `自动避开：${avoid}`;
+  $("charReset").hidden = known || !perLora[loraKey()] || !currentNote();
   $("seedText").textContent = p.lock ? `一直用 ${p.seed}` : "关着：每张都换一个";
   $("go").textContent = p.count > 1 ? `出 ${p.count} 张` : "出图";
   $("go").disabled = !online || !p.ckpt;
@@ -80,6 +85,12 @@ function currentNote() {
   if (notes[p.lora] === undefined) return null;
   const note = parseNote(notes[p.lora]);
   return note.sets.find((x) => x.name === p.outfit) ?? note;
+}
+
+// txt 里“不要”的词，两个人的合在一起
+function avoidOf() {
+  const second = p.lora2 && setsOf(p.lora2).find((x) => x.name === p.outfit2);
+  return [p.source === "lora" && p.lora ? currentNote()?.avoid : "", second?.avoid].filter(Boolean).join(", ");
 }
 
 // 上次选的那套还在就用它，不然用第一套
@@ -452,6 +463,7 @@ for (const k in NUMBER) $(k).addEventListener("change", (e) => {
   fill();
 });
 $("strength").addEventListener("input", (e) => { p.strength = Number(e.target.value); rememberLora(); sync(); });
+$("charReset").onclick = () => { delete perLora[loraKey()]; store.set("perLora", perLora); restoreLora(); };
 $("outfit").addEventListener("change", (e) => switchOutfit(e.target.value));
 $("lora2").addEventListener("change", (e) => { second(e.target.value); fill(); });
 $("outfit2").addEventListener("change", (e) => { second(p.lora2, e.target.value); fill(); });

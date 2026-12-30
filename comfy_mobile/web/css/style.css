@@ -78,6 +78,8 @@ body:has(#job:not([hidden])) { --job: 46px; }
 .sub { display: block; margin: 10px 0 6px; }
 .hint { color: var(--soft); font-size: 14px; }
 .sub .hint { margin-left: 8px; }
+#charAvoid { margin: 6px 0 0; overflow-wrap: anywhere; }
+.link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--violet); }
 .warn { margin: 6px 0 0; color: var(--alarm); }
 textarea, select, input[type="number"], input[type="search"], #entryTitle {
   width: 100%; min-height: 48px; padding: 11px 12px;
