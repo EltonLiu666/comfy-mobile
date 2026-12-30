@@ -86,6 +86,7 @@ textarea, select, input[type="number"], input[type="search"], #entryTitle {
   border: 1px solid var(--line); border-radius: 8px; background: var(--snow);
 }
 textarea { display: block; resize: vertical; field-sizing: content; min-height: 84px; max-height: 40svh; }
+#negative { max-height: 134px; }   /* 负面词一般很长，只露几行，里面自己滚 */
 
 .slider { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 .slider input { flex: 1; min-width: 0; height: 40px; accent-color: var(--violet); }
