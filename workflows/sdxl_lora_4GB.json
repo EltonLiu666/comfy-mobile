@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "## 怎么用\n1. **① 底模**：选 `Illustrious-XL-v0.1.safetensors`\n2. **② LoRA**：点文件名，选你自己的。不用 LoRA 就右键它，选“绕过 / Bypass”\n3. 点 **运行 / Run**，图会出现在最右边\n\n## 常改的地方\n- **LoRA 强度**：两个 strength 一起改。不像就加到 0.9~1.0，画面发糊、发僵就降到 0.6~0.7\n- **seed**：每次自动换。喜欢某张图，就把它改成 fixed\n- **报显存不足**：先关掉游戏和浏览器视频，再把 ⑤ 的 tile_size 从 512 改成 256\n\n图片保存在 `ComfyUI\\output`"
+    "## 怎么用\n1. **① 底模**：选你的底模，要 SDXL / Illustrious 系的\n2. **② LoRA**：点文件名，选你自己的。不用 LoRA 就右键它，选“绕过 / Bypass”\n3. 点 **运行 / Run**，图会出现在最右边\n\n## 常改的地方\n- **LoRA 强度**：两个 strength 一起改。不像就加到 0.9~1.0，画面发糊、发僵就降到 0.6~0.7\n- **seed**：每次自动换。喜欢某张图，就把它改成 fixed\n- **报显存不足**：先关掉游戏和浏览器视频，再把 ⑤ 的 tile_size 从 512 改成 256\n\n图片保存在 `ComfyUI\\output`"
    ],
    "title": "使用说明",
    "color": "#432",
