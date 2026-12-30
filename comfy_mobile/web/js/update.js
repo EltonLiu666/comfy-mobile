@@ -30,6 +30,7 @@ function news(list) {
 }
 
 const WRONG = {
+  dev: "开发版，不接收在线更新",
   old: "需要先重启一次 ComfyUI，才能使用在线更新",
   offline: "暂时无法连接 GitHub，请检查电脑的网络后重试",
   locked: "文件正被其他程序占用，已恢复到更新前的版本。请稍后重试",
@@ -38,6 +39,7 @@ const WRONG = {
 
 function show(r, quiet) {
   if (r.version) $("version").textContent = `版本 ${r.version}`;
+  $("updateGo").hidden = Boolean(r.version?.endsWith("-dev")) && !r.restart;
   if (r.restart) { become("restart"); say("新版本已安装，重启 ComfyUI 后生效"); return; }
   if (r.state === "new") { become("install"); news(r.news); say(`发现新版本 ${r.latest}`); return; }
   become("");
@@ -71,6 +73,7 @@ export async function connected() {
     const r = await fetch("/m/api/version", { cache: "no-store" });
     if (!r.ok) return say(WRONG.old);
     show({ ...(await r.json()), state: "" }, true);
+    if ($("updateGo").hidden) return say(WRONG.dev);
     if (!next && ago() > DAY) await check(true);
   } catch { /* 没查成，下次再说 */ }
 }
