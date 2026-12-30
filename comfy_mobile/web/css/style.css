@@ -276,17 +276,6 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 
 /* 手机横过来，或者在电脑上打开：左图右表单 */
 @media (min-width: 760px) {
-  main { max-width: 1080px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto auto 1fr; column-gap: 12px; }
-  .form { grid-column: 2; grid-row: 2 / span 5; }
-  .stage, .tabs, .roll { grid-column: 1; min-width: 0; }
-  .notice { grid-column: 1 / -1; grid-row: 1; }
-  .stage { grid-row: 2; }
-  .tabs { grid-row: 3; }
-  .roll { grid-row: 4; align-self: start; }
-  .nav [data-view] { display: none; }
-  .lib { grid-column: 1; grid-row: 5; align-self: start; min-width: 0; margin: 12px 0 0 16px; }
-  main[data-view] :is(.stage, .lib) { display: block; }
-  main[data-view] :is(.tabs, .roll) { display: flex; }
-  main[data-view] .form { display: grid; }
+  main { max-width: 720px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
