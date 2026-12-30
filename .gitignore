@@ -1,0 +1,16 @@
+# 密钥和手机的推送地址，绝对不能提交
+comfy_mobile/https/
+comfy_mobile/push/
+*.pem
+*.key
+*.crt
+
+# 模型和出的图
+*.safetensors
+*.ckpt
+*.gguf
+output/
+
+__pycache__/
+*.pyc
+*.bak
