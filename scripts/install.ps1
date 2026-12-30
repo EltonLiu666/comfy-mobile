@@ -34,6 +34,25 @@ function Test-Hash($path, $hash) {
     (Test-Path -LiteralPath $path) -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $hash
 }
 
+# 杀毒软件常会把刚写好的文件占住几秒，移动时多试几次
+function Move-Patiently($from, $to) {
+    foreach ($try in 1..10) {
+        try { Move-Item -LiteralPath $from -Destination $to -Force -ErrorAction Stop; return }
+        catch { if ($try -eq 10) { throw }; Start-Sleep -Seconds 3 }
+    }
+}
+
+# 清理用完的文件。删不掉不影响使用，不能因为这个停下来
+function Remove-Leftovers($paths) {
+    foreach ($path in $paths) {
+        foreach ($try in 1..3) {
+            if (-not (Test-Path -LiteralPath $path)) { break }
+            try { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop }
+            catch { if ($try -lt 3) { Start-Sleep -Seconds 3 } else { Say "$path 暂时删不掉，不影响使用，以后可以自己删。" 'Yellow' } }
+        }
+    }
+}
+
 # 下载，断了接着下；下完核对，保证文件没坏、没被换过
 function Get-Download($url, $path, $hash) {
     if (Test-Hash $path $hash) { Say '已经下好了，跳过。'; return }
@@ -43,7 +62,7 @@ function Get-Download($url, $path, $hash) {
         $whole = $LASTEXITCODE -eq 0 -or "$status" -eq '416'   # 416：上次其实已经下全了
         if ($whole) {
             Say '正在核对文件'
-            if (Test-Hash $part $hash) { Move-Item -LiteralPath $part -Destination $path -Force; return }
+            if (Test-Hash $part $hash) { Move-Patiently $part $path; return }
             Say '文件不对，重新下。' 'Yellow'
             Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
         }
@@ -92,6 +111,8 @@ function Install-All {
     Say "装到 $dest"
 
     Step '3/6 ComfyUI'
+    $temp = Join-Path $dest '_extract'
+    $exe = Join-Path $dest '7zr.exe'
     if (Test-Path (Join-Path $comfy 'main.py')) { Say '已经装过了，跳过。' }
     else {
         $free = (Get-Item $dest).PSDrive.Free
@@ -102,17 +123,15 @@ function Install-All {
         if ((Test-Path $sent) -and -not (Test-Path $zip)) { Say '用 models 文件夹里的安装包。'; Move-Item -LiteralPath $sent -Destination $zip }
         Say "下载 ComfyUI，约 $($package.GB) GB"
         Get-Download "$Release/$($package.Name)" $zip $package.Hash
-        $exe = Join-Path $dest '7zr.exe'
         Get-Download $SevenZip.Url $exe $SevenZip.Hash
         Say '正在解压，要几分钟'
         # 先解到临时文件夹，解完再挪过来，免得中途断了留下半套
-        $temp = Join-Path $dest '_extract'
         if (Test-Path $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
         & $exe x $zip "-o$temp" -y -bso0 -bsp1
         if ($LASTEXITCODE -ne 0) { Stop-Here '解压失败。看看硬盘是不是满了，或者杀毒软件拦住了，再来一次。' }
-        Move-Item -LiteralPath (Join-Path $temp 'ComfyUI_windows_portable') -Destination $portable
-        Remove-Item -LiteralPath $temp, $zip, $exe -Recurse -Force
+        Move-Patiently (Join-Path $temp 'ComfyUI_windows_portable') $portable
     }
+    Remove-Leftovers @($temp, $exe, (Join-Path $dest $Packages.New.Name), (Join-Path $dest $Packages.Old.Name))
 
     Step '4/6 手机出图页'
     Copy-Item (Join-Path $Root 'comfy_mobile') (Join-Path $comfy 'custom_nodes') -Recurse -Force
