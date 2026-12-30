@@ -1,4 +1,4 @@
-好友发给你的底模和 LoRA（.safetensors 文件）放在这个文件夹里，再双击外面的 Install.bat。
-脚本会自动把它们移到该去的地方。LoRA 旁边同名的 .txt 也一起放进来。
+已经有底模或 LoRA 时，可以在安装前将 .safetensors 文件放在这个文件夹中，再运行上一层的 Install.bat。
+安装程序会自动将它们移动到正确的位置。LoRA 如有同名的 .txt 文件，请一起放入。
 
-压缩包（.zip、.rar、.7z）要先解压，把里面的 .safetensors 拿出来。
+.zip、.rar、.7z 等压缩包需要先解压，再放入其中的 .safetensors 文件。

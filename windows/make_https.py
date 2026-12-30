@@ -171,12 +171,12 @@ def private(ip):
 
 def main():
     if not os.path.isdir(os.path.dirname(OUT)):
-        print("没找到 comfy_mobile。这个文件要和 ComfyUI_windows_portable 文件夹放在一起。")
+        print("未找到 comfy_mobile。请将此文件与 ComfyUI_windows_portable 文件夹放在一起。")
         return 1
     if os.path.isfile(os.path.join(OUT, "cert.pem")) and "--yes" not in sys.argv:
-        print("已经有证书了。重新做一张的话，手机上要删掉旧的，再重新安装。")
-        if input("要重新做吗？输入 y 再按回车，其他就是不做：").strip().lower() != "y":
-            print("没有改动。")
+        print("证书已存在。重新生成后，需要在手机上删除旧证书并重新安装。")
+        if input("是否重新生成？[y/n]：").strip().lower() != "y":
+            print("已取消，未做更改。")
             return 0
     host = socket.gethostname().lower()
     if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", host):
@@ -189,16 +189,16 @@ def main():
         with open(os.path.join(OUT, file), "wb") as f:
             f.write(data)
     at = ip if private(ip) else "电脑的IP地址"
-    print("证书做好了。\n")
-    print("1. 关掉 ComfyUI 的黑色窗口，重新启动。")
-    print("2. 手机打开下面的地址，下载并安装证书（iPhone 要用 Safari）：\n")
+    print("证书已生成。\n")
+    print("1. 关闭 ComfyUI 窗口，然后重新启动。")
+    print("2. 在手机上打开以下地址，下载并安装证书（iPhone 请使用 Safari）：\n")
     print(f"    http://{at}:8188/m/ca.crt\n")
-    print(f"   证书的名字是：ComfyUI on {host or 'this PC'}\n")
-    print("3. 装好并信任之后，以后都打开这个地址：\n")
+    print(f"   证书名称：ComfyUI on {host or 'this PC'}\n")
+    print("3. 安装并信任证书后，请使用以下地址：\n")
     print(f"    https://{host + '.local' if host else at}:8443/m\n")
     if host and private(ip):
-        print(f"   打不开就换成 https://{ip}:8443/m\n")
-    print("手机上怎么点，看 README 的“安装 https”。")
+        print(f"   如果无法打开，请改用 https://{ip}:8443/m\n")
+    print("手机上的详细步骤，请参阅 README 中的“安装 https”。")
     return 0
 
 

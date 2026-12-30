@@ -1,25 +1,25 @@
 ﻿# 显示手机该打开哪个地址，顺便看看网络设置对不对
 $net = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1
-if (-not $net) { Write-Host '电脑没连上网，先连 Wi-Fi 或者插网线。' -ForegroundColor Yellow; return }
+if (-not $net) { Write-Host '电脑未连接网络，请先连接 Wi-Fi 或网线。' -ForegroundColor Yellow; return }
 
 Write-Host ''
-Write-Host '手机连同一个 Wi-Fi，用浏览器打开：'
+Write-Host '将手机连接到同一个 Wi-Fi，用浏览器打开：'
 Write-Host ''
 Write-Host "    http://$(@($net.IPv4Address)[0].IPAddress):8188/m" -ForegroundColor Green
 Write-Host ''
 if (Test-Path (Join-Path $PSScriptRoot 'ComfyUI_windows_portable/ComfyUI/custom_nodes/comfy_mobile/https/cert.pem')) {
-    Write-Host '装好 https 证书的手机，打开：'
+    Write-Host '已安装 https 证书的手机，请打开：'
     Write-Host ''
     Write-Host "    https://$([Net.Dns]::GetHostName().ToLower()).local:8443/m" -ForegroundColor Green
-    Write-Host "    打不开就换成 https://$(@($net.IPv4Address)[0].IPAddress):8443/m"
+    Write-Host "    如果无法打开，请改用 https://$(@($net.IPv4Address)[0].IPAddress):8443/m"
     Write-Host ''
 }
-Write-Host '打不开的话，先确认黑色窗口还开着，手机没在用流量。'
+Write-Host '如果无法打开，请确认 ComfyUI 窗口仍在运行，且手机未使用移动数据。'
 
 $kind = (Get-NetConnectionProfile -InterfaceIndex $net.InterfaceIndex -ErrorAction SilentlyContinue).NetworkCategory
 if ("$kind" -eq 'Public') {
     Write-Host ''
-    Write-Host '注意：这个网络现在是“公用”，Windows 会拦住手机。' -ForegroundColor Yellow
-    Write-Host '在家里的话，去 设置 - 网络和 Internet - 点正在用的网络 - 选“专用网络”。'
-    Write-Host '在学校、咖啡店这类公共网络就别改，别人也会连得上。'
+    Write-Host '注意：当前网络类型为“公用”，Windows 会阻止手机连接。' -ForegroundColor Yellow
+    Write-Host '在家中使用时，请打开 设置 - 网络和 Internet - 当前网络，选择“专用网络”。'
+    Write-Host '在学校、咖啡店等公共网络中请勿更改，否则其他人也能连接。'
 }
