@@ -137,12 +137,13 @@ function Install-All {
     Copy-Item (Join-Path $Root 'comfy_mobile') (Join-Path $comfy 'custom_nodes') -Recurse -Force
     $flows = New-Item -ItemType Directory -Force (Join-Path $comfy 'user/default/workflows')
     Copy-Item (Join-Path $Root 'workflows/*.json') $flows.FullName -Force
-    foreach ($name in 'Start_ComfyUI.bat', 'Autostart_ON.bat', 'Autostart_OFF.bat', 'Phone_Address.bat') {
+    foreach ($name in 'Start_ComfyUI.bat', 'Autostart_ON.bat', 'Autostart_OFF.bat', 'Phone_Address.bat', 'Setup_HTTPS.bat') {
         $text = [IO.File]::ReadAllText((Join-Path $Root "windows/$name"))
         if ($name -eq 'Start_ComfyUI.bat' -and $card.MB -ge 7900) { $text = $text.Replace(' --lowvram', '').Replace(' (4GB VRAM)', '') }   # 显存够就不用省着用
         [IO.File]::WriteAllText((Join-Path $dest $name), ($text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
     }
     Copy-Item (Join-Path $Root 'windows/Phone_Address.ps1') $dest -Force
+    Copy-Item (Join-Path $Root 'windows/make_https.py') $dest -Force
     Say '好了。'
 
     Step '5/6 底模和 LoRA'

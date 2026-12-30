@@ -7,6 +7,13 @@ Write-Host '手机连同一个 Wi-Fi，用浏览器打开：'
 Write-Host ''
 Write-Host "    http://$(@($net.IPv4Address)[0].IPAddress):8188/m" -ForegroundColor Green
 Write-Host ''
+if (Test-Path (Join-Path $PSScriptRoot 'ComfyUI_windows_portable/ComfyUI/custom_nodes/comfy_mobile/https/cert.pem')) {
+    Write-Host '装好 https 证书的手机，打开：'
+    Write-Host ''
+    Write-Host "    https://$([Net.Dns]::GetHostName().ToLower()).local:8443/m" -ForegroundColor Green
+    Write-Host "    打不开就换成 https://$(@($net.IPv4Address)[0].IPAddress):8443/m"
+    Write-Host ''
+}
 Write-Host '打不开的话，先确认黑色窗口还开着，手机没在用流量。'
 
 $kind = (Get-NetConnectionProfile -InterfaceIndex $net.InterfaceIndex -ErrorAction SilentlyContinue).NetworkCategory
