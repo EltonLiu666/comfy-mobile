@@ -9,7 +9,7 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const LEAST = 64;    // 框最小多少像素（原图）
 const NEAR = 26;     // 离角多近算按住了角（屏幕）
 const TAP = 8;       // 手指动得比这少就算点一下
-const SIZES = { face: 0.32, hand: 0.2, other: 0.3 };   // 点一下时框多大，占短边几成
+const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, hair: 0.4, body: 0.45, back: 0.4 };   // 点一下时框多大，占短边几成
 
 let use = {};        // 外面给的 start(选项)，返回要显示的错误，成功返回空
 let shot = null;     // 正在修的那张，null 就是没在修
@@ -98,13 +98,13 @@ function names() {
 }
 
 // 双人不分左右的，才要问修谁
-const asks = () => Boolean(shot.params.lora2) && !["left", "right"].includes(shot.params.side2);
+const asks = () => Boolean(shot.params.lora2) && chosen("faceWhat") !== "back" && !["left", "right"].includes(shot.params.side2);
 
 function hint() {
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
   if (!box) return "在图上点一下，或者按住拖一个框";
   const o = options(), times = fixArea(o).k;
-  const who = shot.params.lora2 && !asks() ? `，修的是 ${names()[Number(o.second)]}` : "";
+  const who = shot.params.lora2 && o.kind !== "back" && !asks() ? `，修的是 ${names()[Number(o.second)]}` : "";
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
 }
 

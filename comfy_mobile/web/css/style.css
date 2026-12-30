@@ -225,6 +225,10 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .face-info { display: flex; align-items: center; gap: 12px; min-height: 80px; }
 .face-info canvas { width: 72px; height: 72px; border-radius: 8px; background: var(--snow); }
 .face .choices { margin-bottom: 6px; }
+.face #faceWhat { display: grid; grid-template-columns: repeat(3, 1fr); }
+.face #faceWhat label { min-height: 44px; }
+.face #faceWhat label:nth-child(3n + 1) { border-left: 0; }
+.face #faceWhat label:nth-child(n + 4) { border-top: 1px solid var(--line); }
 .face .actions { margin: 0 -4px; padding-inline: 0; }
 /* 盖在图片上接手指，长按不会弹出存图菜单 */
 .fix-stage { position: absolute; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

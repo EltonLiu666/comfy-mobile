@@ -134,7 +134,12 @@ const HEADWEAR = /\b(hair ?(ornament|flower|ribbon|bow|clip|pin|band|stick)s?|he
 // 修图时每个部位只用跟它有关的词，姿势、场景会让模型在小方块里又画一整个人
 const FACE = /\b(hair|bangs|ahoge|braids?|twintails|ponytail|sidelocks|eyes?|eyelashes|eyebrows|smile|smirk|grin|frown|blush|mouth|lips|tongue|tears|crying|sweat|expression\w*|looking|wink|goggles|glasses|sunglasses|mask|horns?|ears|freckles|mole|makeup|veil|tiara|crown|headgear|earrings|quality|masterpiece|from side|profile)\b/i;
 
-const HANDS = /\b(gloves?|gauntlets?|sleeves?|cuffs?|bracelets?|rings?|nails?|nail polish|holding|hands?|fingers?|quality|masterpiece)\b/i;
+const HANDS = /\b(gloves?|gauntlets?|sleeves?|sleeveless|cuffs?|bracelets?|rings?|nails?|nail polish|holding|hands?|fingers?|arms?|shoulders?|jacket|coat|shirt)\b/i;
+const LEGS = /\b(legs?|legwear|thigh\w*|pantyhose|stockings|socks?|kneehighs|leggings|garter straps?|knee\w*|foot|feet|footwear|barefoot|boots?|shoes?|heels|sandals|pants|jeans|trousers|shorts|skirt|dress|sitting|standing|lying|walking|running|squatting|crossed)\b/i;
+const HAIR = /\b(hair\w*|bangs|ahoge|braids?|twintails|ponytail|sidelocks|bun|horns?|ears|halo|hat|headgear)\b/i;
+const POSE = /\b(sitting|standing|lying|walking|running|leaning|kneeling|squatting|crossed|arms?|from (side|behind|above|below)|bodysuit|leotard|shoulders?|midriff|navel|waist|back)\b/i;
+// 背景里不要出现跟人有关的词
+const PERSON = /\b(\d+(girl|boy)s?|solo|couple|viewer|upper body|cowboy shot|full body|portrait|close-up|hug\w*|kiss\w*|together|person|man|woman)\b/i;
 const PLAIN = /\b(quality|masterpiece)\b/i;
 
 // 轻修、标准、重画各重画多少；整张容易走样，都低一点
@@ -144,13 +149,26 @@ const POWER = { part: [0.35, 0.5, 0.62], whole: [0.25, HIRES.denoise, 0.5] };
 function partWords(p, b) {
   const own = tidy(b.second ? p.character2 : p.character).split(", ").filter(Boolean);
   const scene = tidy(p.scene).split(", ").filter(Boolean);
+  const pick = (...kinds) => [...own, ...scene].filter((w) => PLAIN.test(w) || kinds.some((k) => k.test(w)));
   if (b.kind === "hand") return {
-    text: [...own, ...scene].filter((w) => HANDS.test(w)).concat("close-up", "hand focus", "detailed hands", "five fingers"),
-    avoid: ["bad hands", "extra fingers", "missing fingers", "fused fingers", "deformed hands", "extra hands"],
+    text: [...pick(HANDS), "close-up", "detailed hands", "five fingers"],
+    avoid: ["bad hands", "extra fingers", "missing fingers", "fused fingers", "deformed hands", "extra hands", "extra arms"],
   };
-  if (b.kind === "other") return {
-    text: [...own.filter((w) => CLOTHES.test(w) || HEADWEAR.test(w)), ...scene.filter((w) => PLAIN.test(w)), "close-up", "highly detailed"],
-    avoid: ["blurry"],
+  if (b.kind === "leg") return {
+    text: [...pick(LEGS), "legs", "close-up", "highly detailed"],
+    avoid: ["bad anatomy", "bad feet", "extra legs", "fused legs", "missing legs", "extra toes", "deformed"],
+  };
+  if (b.kind === "hair") return {
+    text: [...pick(HAIR, HEADWEAR), "close-up", "detailed hair"],
+    avoid: ["blurry", "messy lines"],
+  };
+  if (b.kind === "body") return {
+    text: [...pick(CLOTHES, POSE).filter((w) => !/\b(footwear|boots?|shoes?|heels|sandals|socks?)\b/i.test(w)), "close-up", "highly detailed"],
+    avoid: ["bad anatomy", "extra arms", "extra limbs", "bad proportions", "deformed"],
+  };
+  if (b.kind === "back") return {
+    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON].some((k) => k.test(w)) || PLAIN.test(w)), "no humans", "scenery", "highly detailed"],
+    avoid: ["1girl", "1boy", "people", "face", "blurry"],
   };
   return {
     text: [...own.filter((w) => HEADWEAR.test(w) || FACE.test(w) || !CLOTHES.test(w)), ...scene.filter((w) => FACE.test(w)), "close-up", "detailed face", "detailed eyes", "beautiful eyes"],
@@ -180,11 +198,12 @@ export function fixArea(b) {
   return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
 }
 
-// b：kind 修哪里（face、hand、other、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
+// b：kind 修哪里（face、hand、leg、hair、body、back、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
 // second 修第二个人，power 重画多少（0 到 2）
 export function buildFix(p, name, b, seed) {
   if (b.kind === "whole") return buildWholeFix(p, name, b, seed);
-  const lora = b.second ? p.lora2 : p.source === "known" ? "" : p.lora;
+  // 背景跟人没关系，不挂 LoRA，免得又画出一个人
+  const lora = b.kind === "back" ? "" : b.second ? p.lora2 : p.source === "known" ? "" : p.lora;
   const power = b.second ? p.strength2 : p.strength;
   const last = lora ? "2" : "1";
   const { text, avoid } = partWords(p, b);

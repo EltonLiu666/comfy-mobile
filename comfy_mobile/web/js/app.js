@@ -569,7 +569,7 @@ face.start({
     const used = { ...DEFAULTS, side2: "none", ...shot.params };
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
     const first = used.source === "known" ? "" : used.lora;
-    const need = b.kind === "whole" ? [first, used.lora2] : [b.second ? used.lora2 : first];
+    const need = b.kind === "whole" ? [first, used.lora2] : b.kind === "back" ? [] : [b.second ? used.lora2 : first];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
     try {
