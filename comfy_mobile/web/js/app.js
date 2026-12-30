@@ -243,11 +243,10 @@ $("nav").addEventListener("click", (e) => { if (e.target.dataset.view) turnTo(e.
 // 左右划：提示词、提示词库、图片、锁屏，顺序跟导航栏一样
 const PAGES = ["form", "lib", "shots"];
 let touch = null;
-const wide = () => innerWidth >= 760;   // 左右分栏时两页都看得到，不用划
 addEventListener("touchstart", (e) => {
   const t = e.touches[0];
   // 这些地方自己要横着滑，弹窗开着时也不管
-  const busy = e.touches.length > 1 || wide() || document.querySelector("dialog[open]") || e.target.closest?.('.strip, input[type="range"], select, textarea:focus, input:focus');
+  const busy = e.touches.length > 1 || document.querySelector("dialog[open]") || e.target.closest?.('.strip, input[type="range"], select, textarea:focus, input:focus');
   touch = busy ? null : { x: t.clientX, y: t.clientY, at: Date.now() };
 }, { passive: true });
 addEventListener("touchcancel", () => { touch = null; });
