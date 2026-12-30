@@ -4,7 +4,7 @@
 // 原图：收藏过的用手机里的，没收藏的问电脑，电脑没开就拿预览图顶上
 const SHELL = "shell", THUMB = "thumbs", PREVIEW = "previews", FULL = "full";
 const FILES = ["index.html", "css/style.css", "data/characters.json",
-  ...["app", "api", "characters", "library", "lock", "lock-first", "offline", "polish", "push", "save", "workflow"].map((n) => `js/${n}.js`)].map((f) => `/m/${f}`);
+  ...["app", "api", "characters", "face", "features", "library", "lock", "lock-first", "offline", "polish", "push", "save", "update", "workflow"].map((n) => `js/${n}.js`)].map((f) => `/m/${f}`);
 
 let downUntil = 0;   // 刚发现电脑没开，几秒内不再傻等
 

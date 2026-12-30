@@ -131,6 +131,87 @@ const CLOTHES = /\b(dress|clothes|clothing|outfit|costume|uniform|armou?r|bodysu
 
 const HEADWEAR = /\b(hair ?(ornament|flower|ribbon|bow|clip|pin|band|stick)s?|headband|headpiece|headdress|veil|tiara|crown)\b/i;
 
+// 修图时每个部位只用跟它有关的词，姿势、场景会让模型在小方块里又画一整个人
+const FACE = /\b(hair|bangs|ahoge|braids?|twintails|ponytail|sidelocks|eyes?|eyelashes|eyebrows|smile|smirk|grin|frown|blush|mouth|lips|tongue|tears|crying|sweat|expression\w*|looking|wink|goggles|glasses|sunglasses|mask|horns?|ears|freckles|mole|makeup|veil|tiara|crown|headgear|earrings|quality|masterpiece|from side|profile)\b/i;
+
+const HANDS = /\b(gloves?|gauntlets?|sleeves?|cuffs?|bracelets?|rings?|nails?|nail polish|holding|hands?|fingers?|quality|masterpiece)\b/i;
+const PLAIN = /\b(quality|masterpiece)\b/i;
+
+// 轻修、标准、重画各重画多少；整张容易走样，都低一点
+const POWER = { part: [0.35, 0.5, 0.62], whole: [0.25, HIRES.denoise, 0.5] };
+
+// 框住的那块该写什么词
+function partWords(p, b) {
+  const own = tidy(b.second ? p.character2 : p.character).split(", ").filter(Boolean);
+  const scene = tidy(p.scene).split(", ").filter(Boolean);
+  if (b.kind === "hand") return {
+    text: [...own, ...scene].filter((w) => HANDS.test(w)).concat("close-up", "hand focus", "detailed hands", "five fingers"),
+    avoid: ["bad hands", "extra fingers", "missing fingers", "fused fingers", "deformed hands", "extra hands"],
+  };
+  if (b.kind === "other") return {
+    text: [...own.filter((w) => CLOTHES.test(w) || HEADWEAR.test(w)), ...scene.filter((w) => PLAIN.test(w)), "close-up", "highly detailed"],
+    avoid: ["blurry"],
+  };
+  return {
+    text: [...own.filter((w) => HEADWEAR.test(w) || FACE.test(w) || !CLOTHES.test(w)), ...scene.filter((w) => FACE.test(w)), "close-up", "detailed face", "detailed eyes", "beautiful eyes"],
+    avoid: ["blurry eyes", "bad eyes", "asymmetrical eyes", "empty eyes"],
+  };
+}
+
+// 整张重画：就是出图时“放大重绘”的后半段，只是从旧图开始。已经放大过的不再放大
+function buildWholeFix(p, name, b, seed) {
+  const g = buildWorkflow({ ...p, hires: true }, seed);
+  for (const id of [5, 6, 7]) delete g[id];
+  g[60] = { class_type: "LoadImage", inputs: { image: `mobile/${name} [output]` } };
+  g[9].inputs.image = ["60", 0];
+  if (b.width > Number(p.size.split("x")[0]) * 1.2) g[9].inputs.scale_by = 1;
+  g[11].inputs.denoise = POWER.whole[b.power];
+  return g;
+}
+
+// 真正拿去重画的那块：比框四周多带一圈，让模型看得到周围，这一圈也用来柔和过渡，框里面就能修满。
+// 返回裁哪里、放大到多大（64 的倍数）、放大几倍
+export function fixArea(b) {
+  const more = Math.round(Math.max(b.w, b.h) * 0.15);
+  const x = Math.max(b.x - more, 0), y = Math.max(b.y - more, 0);
+  const w = Math.min(b.x + b.w + more, b.width) - x, h = Math.min(b.y + b.h + more, b.height) - y;
+  const area = Math.min(Math.max(w * h, 1024 * 1024), 1.9e6);   // 至少一百万像素，太大了 4G 显存吃不消
+  const k = Math.sqrt(area / (w * h)), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
+  return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
+}
+
+// b：kind 修哪里（face、hand、other、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
+// second 修第二个人，power 重画多少（0 到 2）
+export function buildFix(p, name, b, seed) {
+  if (b.kind === "whole") return buildWholeFix(p, name, b, seed);
+  const lora = b.second ? p.lora2 : p.source === "known" ? "" : p.lora;
+  const power = b.second ? p.strength2 : p.strength;
+  const last = lora ? "2" : "1";
+  const { text, avoid } = partWords(p, b);
+  const negative = [tidy(p.negative), avoidWords(p), ...avoid];
+  const a = fixArea(b), clip = [last, 1], vae = ["1", 2];
+  const tiles = { tile_size: 512, overlap: 64, temporal_size: 64, temporal_overlap: 8 };
+  const g = {
+    1: { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: p.ckpt } },
+    3: { class_type: "CLIPTextEncode", inputs: { clip, text: [...new Set(text)].join(", ") } },
+    4: { class_type: "CLIPTextEncode", inputs: { clip, text: negative.filter(Boolean).join(", ") } },
+    60: { class_type: "LoadImage", inputs: { image: `mobile/${name} [output]` } },
+    61: { class_type: "ImageCrop", inputs: { image: ["60", 0], width: a.w, height: a.h, x: a.x, y: a.y } },
+    62: { class_type: "ImageScale", inputs: { image: ["61", 0], upscale_method: "lanczos", width: a.toW, height: a.toH, crop: "disabled" } },
+    63: { class_type: "VAEEncodeTiled", inputs: { pixels: ["62", 0], vae, ...tiles } },
+    64: { class_type: "KSampler", inputs: { model: [last, 0], positive: ["3", 0], negative: ["4", 0], latent_image: ["63", 0], seed, steps: p.steps, cfg: p.cfg, sampler_name: "euler_ancestral", scheduler: "normal", denoise: POWER.part[b.power] } },
+    65: { class_type: "VAEDecodeTiled", inputs: { samples: ["64", 0], vae, ...tiles } },
+    66: { class_type: "ImageScale", inputs: { image: ["65", 0], upscale_method: "lanczos", width: a.w, height: a.h, crop: "disabled" } },
+    // 边上柔和过渡；贴着图片边缘的那一侧不用
+    67: { class_type: "SolidMask", inputs: { value: 1, width: a.w, height: a.h } },
+    68: { class_type: "FeatherMask", inputs: { mask: ["67", 0], left: a.x && b.x - a.x, top: a.y && b.y - a.y, right: a.x + a.w < b.width ? a.x + a.w - b.x - b.w : 0, bottom: a.y + a.h < b.height ? a.y + a.h - b.y - b.h : 0 } },
+    69: { class_type: "ImageCompositeMasked", inputs: { destination: ["60", 0], source: ["66", 0], x: a.x, y: a.y, resize_source: false, mask: ["68", 0] } },
+    70: { class_type: "SaveImage", inputs: { images: ["69", 0], filename_prefix: `mobile/img_${stamp()}` } },
+  };
+  if (lora) g[2] = { class_type: "LoraLoader", inputs: { model: ["1", 0], clip: ["1", 1], lora_name: lora, strength_model: power, strength_clip: power } };
+  return g;
+}
+
 // 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”“不要：”，没写这些就整段当角色词。
 // 一个 LoRA 有几套衣服时，每套前面单独一行写 [名字]
 export function parseNote(text) {

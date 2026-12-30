@@ -4,9 +4,12 @@ import * as offline from "./offline.js";
 import * as push from "./push.js";
 import * as lock from "./lock.js";
 import * as characters from "./characters.js";
+import * as face from "./face.js";
+import * as features from "./features.js";
 import * as library from "./library.js";
 import * as polish from "./polish.js";
-import { DEFAULTS, avoidWords, buildWorkflow, parseNote, tidy } from "./workflow.js";
+import * as update from "./update.js";
+import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, tidy } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -72,7 +75,7 @@ function sync() {
   $("charAvoid").hidden = !avoid;
   $("charAvoid").textContent = `自动避开：${avoid}`;
   $("charReset").hidden = known || !perLora[loraKey()] || !currentNote();
-  $("seedText").textContent = p.lock ? `一直用 ${p.seed}` : "关着：每张都换一个";
+  $("seedText").textContent = p.lock ? `当前种子：${p.seed}` : "重复使用同一种子，方便对比不同提示词";
   $("go").textContent = p.count > 1 ? `出 ${p.count} 张` : "出图";
   $("go").disabled = !online || !p.ckpt;
   store.set("params", p);
@@ -254,9 +257,10 @@ addEventListener("touchend", (e) => {
   if (!from || e.touches.length) return;
   const x = e.changedTouches[0].clientX - from.x, y = e.changedTouches[0].clientY - from.y;
   if (Math.abs(x) < 60 || Math.abs(x) < Math.abs(y) * 1.7 || Date.now() - from.at > 700) return;
-  const at = PAGES.indexOf($("main").dataset.view);
-  if (x < 0) { if (at === PAGES.length - 1) lock.hideNow(); else slideTo(PAGES[at + 1], "next"); }
-  else if (at > 0) slideTo(PAGES[at - 1], "prev");
+  const pages = PAGES.filter((n) => n !== "lib" || features.on("library"));
+  const at = pages.indexOf($("main").dataset.view);
+  if (x < 0) { if (at < pages.length - 1) slideTo(pages[at + 1], "next"); else if (features.on("cover")) lock.hideNow(); }
+  else if (at > 0) slideTo(pages[at - 1], "prev");
 }, { passive: true });
 
 function slideTo(page, way) {
@@ -293,7 +297,7 @@ const shotKey = (s) => `${s.name}|${s.params?.seed ?? ""}`;
 function saveHidden() {
   store.set("hidden", [...hidden].slice(-3000));
   $("restore").hidden = !hidden.size;
-  $("restore").textContent = `找回手机上删掉的 ${hidden.size} 张图`;
+  $("restore").textContent = `恢复已从手机移走的 ${hidden.size} 张图片`;
 }
 
 function tip(text) { $("tip").textContent = text; $("tip").hidden = !text; }
@@ -314,6 +318,8 @@ function view(shot) {
   tip(!online && !isFav(shot) && offline.enabled() ? "电脑没开，这是手机里的压缩版" : isApple && !canShare ? "长按图片，选“存储到照片”就进相册" : "");
   drawFav();
   $("reuse").hidden = !shot.params;
+  $("face").hidden = !shot.params;
+  if (face.active()) face.close();
 }
 
 async function loadShots(jump) {
@@ -354,11 +360,12 @@ function notice(text) { $("notice").textContent = text ?? ""; $("notice").hidden
 
 function explain(e) {
   const text = [e.exception_type, e.exception_message, e.message].filter(Boolean).join(" ");
-  if (/out of memory|OutOfMemory/i.test(text)) return "显存不够。关掉“放大重绘”，或者关掉电脑上的游戏再试。";
+  if (/out of memory|OutOfMemory/i.test(text)) return "显存不够。关掉“高清重绘”，或者关掉电脑上的游戏再试。";
   if (/not in list/i.test(JSON.stringify(e))) return "电脑上找不到选中的底模或 LoRA。刷新页面，重新选一次。";
   return `没出成：${text.trim().slice(0, 300) || "电脑上的 ComfyUI 没有说明原因，去黑色窗口看一眼。"}`;
 }
 
+const twoPass = {};   // 每个任务自己是不是放大重绘，免得中途拨开关把进度算错
 let part = 0;     // 这一张出到哪了，0 到 1
 function progress(fraction) { part = fraction; refreshStatus(); }
 
@@ -393,6 +400,7 @@ async function go() {
       const used = { ...p, seed };
       const id = await api.submit(buildWorkflow(used, seed), used);
       if (mine !== round) { await api.cancel([id]); break; }
+      twoPass[id] = used.hires;
       jobs.push(id);
       sent++;
       refreshStatus();
@@ -441,7 +449,7 @@ function onMessage({ type, data }) {
   if (type === "progress" && mine) {
     const part = data.value / data.max;
     // 放大重绘有两段采样，合成一条进度
-    const whole = !p.hires ? part : String(data.node) === "11" ? 0.6 + part * 0.4 : part * 0.6;
+    const whole = !(twoPass[data.prompt_id] ?? p.hires) ? part : String(data.node) === "11" ? 0.6 + part * 0.4 : part * 0.6;
     progress(whole);
   } else if (type === "execution_success") finish(data.prompt_id);
   else if (type === "execution_error") finish(data.prompt_id, data);
@@ -552,6 +560,54 @@ for (const b of document.querySelectorAll("[data-paste]")) b.onclick = async () 
   flash(b, "已粘贴");
 };
 
+/* ---------- 修图 ---------- */
+
+face.start({
+  async start(shot, b) {
+    if (!online) return "电脑没连上，修不了。";
+    // 旧图的参数可能不全；底模换过名字就用现在的
+    const used = { ...DEFAULTS, side2: "none", ...shot.params };
+    if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
+    const first = used.source === "known" ? "" : used.lora;
+    const need = b.kind === "whole" ? [first, used.lora2] : [b.second ? used.lora2 : first];
+    const lost = need.find((lora) => lora && !choicesHas("lora", lora));
+    if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
+    try {
+      const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params);
+      if (!jobs.length) total = done = 0;
+      twoPass[id] = false;
+      jobs.push(id);
+      total++;
+    } catch (e) {
+      const node = Object.values(e.body?.node_errors ?? {})[0]?.errors?.[0];
+      if (/Invalid image file/i.test(JSON.stringify(e.body ?? ""))) return "电脑上找不到这张原图，可能已经删了。";
+      return node ? explain({ message: `${node.message} ${node.details}` }) : "没交上去，电脑没有回应。再点一次试试。";
+    }
+    face.close();
+    $("viewer").close();
+    select(shots[0]);   // 停在最新一张，修好的那张出来后会直接显示
+    refreshStatus();
+    return "";
+  },
+});
+$("face").onclick = () => face.open(current);
+$("viewer").addEventListener("close", () => { if (face.active()) face.close(); });
+
+/* ---------- 功能开关 ---------- */
+
+features.start({
+  params: () => p,
+  defaults: DEFAULTS,
+  changed(id, on, patch) {
+    if (id === "known" && !on && p.source === "known") switchSource("lora");
+    if (id === "library" && !on && $("main").dataset.view === "lib") turnTo("form");
+    Object.assign(p, patch);
+    // 收起来之后，电脑上可能已经删了那个 LoRA
+    if (p.lora2 && loaded && !choicesHas("lora2", p.lora2)) second("");
+    fill();
+  },
+});
+
 /* ---------- 提示词库 ---------- */
 
 async function copyText(text, b) {
@@ -602,6 +658,7 @@ $("reload").onclick = async () => {
 // 重启：等它断开，再等它连回来
 let restarting = "";   // "" 没在重启，"asked" 已经叫它重启，"down" 已经断开
 let restartTimer;
+let updating = false;  // 这次重启是为了更新
 $("restart").onclick = async () => {
   const say = (text) => { $("restartText").textContent = text; };
   if (!online) return say("电脑没连上，重启不了。");
@@ -626,6 +683,18 @@ $("restart").onclick = async () => {
   } catch { say("没重启成，电脑没有回应。"); }
   $("restart").disabled = false;
 };
+update.start({
+  reload: () => $("reload").click(),
+  async restart(say) {
+    const before = $("restartText").textContent;
+    updating = true;
+    await $("restart").onclick();
+    if (restarting) return say("正在重启，完成后会自动刷新页面");
+    updating = false;
+    const after = $("restartText").textContent;
+    say(after === before ? "已取消。重启后新版本才会生效" : after);
+  },
+});
 function restartStep(on) {
   if (!on && restarting === "asked") restarting = "down";
   if (!on || restarting !== "down") return;
@@ -634,6 +703,7 @@ function restartStep(on) {
   loaded = false;   // 底模和 LoRA 名单重新读
   $("restart").disabled = false;
   $("restartText").textContent = "重启好了。";
+  if (updating) location.reload();   // 更新后网页也要换新的
 }
 
 $("frame").onclick = () => {
@@ -642,6 +712,73 @@ $("frame").onclick = () => {
   $("viewer").showModal();
   $("viewer").focus();
 };
+
+// 大图左右划：往左划看下一张，往右划看上一张，图跟着手指走。正在修复或者放大了看的时候不管
+let pan = null, gliding = false;
+const pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+const beside = (step) => shots[shots.findIndex((s) => current && shotKey(s) === shotKey(current)) + step];
+const shift = (x) => { $("big").style.transform = x ? `translateX(${x}px)` : ""; };
+
+async function glide(x) {
+  $("big").classList.add("glide");
+  shift(x);
+  await pause(170);
+  $("big").classList.remove("glide");
+}
+
+async function flip(step) {
+  const next = beside(step);
+  if (gliding || !next) return glide(0);
+  gliding = true;
+  try {
+    const ready = Object.assign(new Image(), { src: fullUrl(next) }).decode().catch(() => {});
+    await glide(-step * innerWidth);
+    await Promise.race([ready, pause(1500)]);   // 先等图下好，免得闪一下旧的
+    if (!$("viewer").open) return;
+    select(next);
+    view(next);
+    $("strip").querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+    await Promise.race([$("big").decode().catch(() => {}), pause(500)]);
+    shift(step * innerWidth);
+    void $("big").offsetWidth;
+    await glide(0);
+    const after = beside(step);
+    if (after) new Image().src = fullUrl(after);   // 顺手把再下一张也下好
+  } finally { gliding = false; shift(0); }
+}
+
+// 大图双击：马上糊住。只糊不锁，误触了也不用重新解锁
+let tapped = { at: 0, x: 0, y: 0 };
+$("big").addEventListener("click", (e) => {
+  const twice = e.timeStamp - tapped.at < 350 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 40;
+  tapped = twice ? { at: 0, x: 0, y: 0 } : { at: e.timeStamp, x: e.clientX, y: e.clientY };
+  if (twice && features.on("cover") && !face.active()) lock.coverNow();
+});
+
+$("big").addEventListener("touchstart", (e) => {
+  const t = e.touches[0], zoomed = (visualViewport?.scale ?? 1) > 1.05;
+  if (pan) glide(0);   // 又来一根手指，是要放大
+  pan = e.touches.length > 1 || zoomed || gliding || face.active() ? null : { x: t.clientX, y: t.clientY, at: Date.now(), by: 0 };
+}, { passive: true });
+$("big").addEventListener("touchmove", (e) => {
+  if (!pan) return;
+  const x = e.touches[0].clientX - pan.x, y = e.touches[0].clientY - pan.y;
+  if (!pan.on && Math.hypot(x, y) < 10) return;
+  if (!pan.on && Math.abs(x) < Math.abs(y)) { pan = null; return; }
+  pan.on = true;
+  pan.by = x;
+  shift(beside(x < 0 ? 1 : -1) ? x : x / 4);   // 到头了就拉不动
+}, { passive: true });
+$("big").addEventListener("touchcancel", () => { if (pan?.on) glide(0); pan = null; });
+$("big").addEventListener("touchend", () => {
+  const was = pan;
+  pan = null;
+  if (!was?.on) return;
+  const quick = Date.now() - was.at < 300 && Math.abs(was.by) > 30;
+  if (quick || Math.abs(was.by) > innerWidth / 4) flip(was.by < 0 ? 1 : -1);
+  else glide(0);
+});
+
 // 从手机上移走这些图，返回接下来该看的那张。电脑上还有原图的要记下来，免得又冒出来
 function removeShots(gone, onPc = true) {
   const keys = new Set(gone.map(shotKey));
@@ -742,8 +879,8 @@ async function drawOffline(text) {
   $("batchFav").hidden = !on;
   drawFav();
   if (typeof text === "string") $("offlineText").textContent = text;
-  else if (!offline.supported) $("offlineText").textContent = "要用 https 的地址打开才行";
-  else if (!on) $("offlineText").textContent = "电脑关了也能翻图，还能收藏原图";
+  else if (!offline.supported) $("offlineText").textContent = "需通过 https 地址打开";
+  else if (!on) $("offlineText").textContent = "电脑关机时也能浏览图片，并可收藏原图";
   else {
     const { count, mb } = await offline.usage();
     if (offline.enabled()) $("offlineText").textContent = `手机里存了 ${count} 张，${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
@@ -775,7 +912,7 @@ $("offline").onchange = async (e) => {
 function drawPush(text) {
   $("push").checked = push.enabled();
   $("push").disabled = !push.supported || !offline.enabled();
-  $("pushHint").textContent = text ?? (!offline.supported ? "要用 https 的地址打开才行" : !push.supported ? "要从主屏幕的图标打开才行" : !offline.enabled() ? "先打开上面的离线看图" : push.enabled() ? "只写“作图完成”，不带图" : "全部出完发一次，不带图");
+  $("pushHint").textContent = text ?? (!offline.supported ? "需通过 https 地址打开" : !push.supported ? "需从主屏幕图标打开" : !offline.enabled() ? "需先开启“离线相册”" : push.enabled() ? "已开启，通知不会显示图片" : "全部生成后提醒一次，不会显示图片");
 }
 $("push").onchange = async (e) => {
   const on = e.target.checked;
@@ -791,10 +928,12 @@ $("push").onchange = async (e) => {
 function drawLock() {
   $("waitRow").hidden = !lock.enabled();
   $("lockWait").value = String(lock.wait());
-  for (const b of document.querySelectorAll("[data-hide]")) b.textContent = lock.enabled() ? "锁定" : "遮住";
+  for (const b of document.querySelectorAll("[data-hide]")) b.textContent = lock.enabled() ? "锁定" : "隐藏";
+  features.describe("cover", lock.enabled() ? "有人靠近时，点右上角立即锁定；双击大图只模糊，轻点恢复" : "有人靠近时，点右上角或双击大图，立即模糊屏幕，轻点恢复");
+  $("secureOnly").hidden = !isSecureContext;   // 没有 https，这几样都用不了，就不摆出来
   $("lockOn").checked = lock.enabled();
   $("lockOn").disabled = !lock.supported;
-  $("lockHint").textContent = !lock.supported ? "要用 https 的地址打开才行" : !lock.enabled() ? "面容 ID，或者 4 位数密码" : lock.hasFace() ? "面容 ID，备用密码" : "4 位数密码";
+  $("lockHint").textContent = !lock.supported ? "需通过 https 地址打开" : !lock.enabled() ? "使用面容 ID 或 4 位数密码保护" : lock.hasFace() ? "已开启，使用面容 ID 或密码解锁" : "已开启，使用 4 位数密码解锁";
 }
 $("lockWait").onchange = (e) => lock.setWait(Number(e.target.value));
 for (const b of document.querySelectorAll("[data-hide]")) b.onclick = () => lock.hideNow();
@@ -884,6 +1023,8 @@ $("reuse").onclick = () => {
   for (const k of Object.keys(undo)) { delete undo[k]; clearLabel(k); }
   rememberLora();
   p = { ...DEFAULTS, side2: "none", ...current.params, count: 1, lock: true };   // 旧图出的时候还不分左右
+  const opened = features.need(p);
+  if (opened.length) notice(`已为这张图开启：${opened.join("、")}。可在“设置”中关闭。`);
   p.ckpt = choicesHas("ckpt", p.ckpt) ? p.ckpt : $("ckpt").options[0]?.value ?? "";
   if (!choicesHas("lora", p.lora)) { if (p.source === "lora") notice(`找不到这张图用的 LoRA：${p.lora}`); p.lora = ""; }
   if (p.lora2 && !choicesHas("lora2", p.lora2)) { notice(`找不到第二个人的 LoRA：${p.lora2}`); second(""); }
@@ -950,6 +1091,6 @@ const wake = api.connect({
     tried = true;
     sync(); refreshStatus();
     if (first) { loadModels().then(() => { loaded = true; }).catch((e) => notice(explain(e))); loadShots().catch(() => {}); }
-    if (on) catchUp();
+    if (on) { catchUp(); if (!restarting) update.connected(); }
   },
 });

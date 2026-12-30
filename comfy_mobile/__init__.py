@@ -12,7 +12,7 @@ from PIL import Image
 import folder_paths
 from server import PromptServer
 
-from . import https, polish, push, restart, trash
+from . import https, polish, push, restart, trash, update
 
 NODE_CLASS_MAPPINGS = {}
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -163,6 +163,9 @@ app.router.add_get("/m/api/zip", bundle)
 app.router.add_get("/m/api/notes", notes)
 app.router.add_get("/m/ca.crt", ca)
 app.router.add_post("/m/api/restart", restart.restart)
+app.router.add_get("/m/api/version", update.version)
+app.router.add_post("/m/api/update/check", update.check)
+app.router.add_post("/m/api/update/install", update.install)
 app.router.add_post("/m/api/remove", remove)
 app.router.add_post("/m/api/polish", polish.polish)
 app.router.add_get("/m/api/push/key", push.key)

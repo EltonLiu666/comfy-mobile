@@ -88,6 +88,13 @@ const veil = (on) => root.classList.toggle("veil", on);
 // 最上面那个按钮：开了锁就锁上，没开就先糊住
 export function hideNow() {
   if (enabled()) return lock();
+  coverNow();
+}
+
+// 只糊住，不上锁。刚糊上的半秒里不理会点击，免得着急连点又给点开了
+let coveredAt = 0;
+export function coverNow() {
+  coveredAt = Date.now();
   root.classList.add("covered");
   if (!$("cover").open) $("cover").showModal();
 }
@@ -195,7 +202,7 @@ export function start() {
   addEventListener("pageshow", () => veil(false));
   addEventListener("pointerdown", () => veil(false), true);
   $("cover").addEventListener("close", () => root.classList.remove("covered"));
-  $("coverOff").onclick = () => $("cover").close();
+  $("coverOff").onclick = () => { if (Date.now() - coveredAt > 500) $("cover").close(); };
 
   // 面容 ID 不自己弹，点了按钮才弹
   if (enabled()) lock();

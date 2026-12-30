@@ -12,9 +12,10 @@
 <body>
   <nav class="nav" id="nav" aria-label="切换页面">
     <button type="button" data-view="form">提示词</button>
-    <button type="button" data-view="lib">提示词库</button>
+    <button type="button" data-view="lib" data-needs="library">提示词库</button>
     <button type="button" data-view="shots">图片<span id="fresh" hidden></span></button>
-    <button type="button" class="hide" data-hide>遮住</button>
+    <button type="button" class="hide" data-hide data-needs="cover">隐藏</button>
+    <button type="button" class="gear" id="settingsOpen" aria-label="设置"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button>
   </nav>
   <main id="main" data-view="form">
     <p class="notice" id="notice" role="alert" hidden></p>
@@ -30,26 +31,26 @@
     </div>
     <div class="roll">
       <div class="strip" id="strip" aria-label="最近的图片"></div>
-      <button type="button" class="manage" id="manage" hidden>多选</button>
+      <button type="button" class="manage" id="manage" data-needs="batch" hidden>批量管理</button>
     </div>
 
 
     <section class="form">
       <div class="field">
-        <div class="head"><label class="name" for="scene">画面</label><button type="button" id="polish">优化</button><button type="button" data-copy="scene">复制</button><button type="button" data-paste="scene">粘贴</button><button type="button" data-clear="scene">清空</button></div>
+        <div class="head"><label class="name" for="scene">画面</label><button type="button" id="polish" data-needs="polish">润色</button><button type="button" data-needs="tools" data-copy="scene">复制</button><button type="button" data-needs="tools" data-paste="scene">粘贴</button><button type="button" data-needs="tools" data-clear="scene">清空</button></div>
         <textarea id="scene" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="姿势、表情、场景，用英文逗号隔开"></textarea>
       </div>
 
       <div class="field">
-        <div class="head"><label class="name" for="negative">不想出现的内容</label><button type="button" data-copy="negative">复制</button><button type="button" data-paste="negative">粘贴</button><button type="button" data-clear="negative">清空</button></div>
+        <div class="head"><label class="name" for="negative">不想出现的内容</label><button type="button" data-needs="tools" data-copy="negative">复制</button><button type="button" data-needs="tools" data-paste="negative">粘贴</button><button type="button" data-needs="tools" data-clear="negative">清空</button></div>
         <textarea id="negative" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="负面提示词，用英文逗号隔开"></textarea>
       </div>
 
       <div class="field">
         <span class="name" id="sourceName">角色</span>
-        <div class="choices" id="source" role="radiogroup" aria-labelledby="sourceName">
+        <div class="choices" id="source" data-needs="known" role="radiogroup" aria-labelledby="sourceName">
           <label><input type="radio" name="source" value="lora">LoRA</label>
-          <label><input type="radio" name="source" value="known">已有角色</label>
+          <label><input type="radio" name="source" value="known">内置角色</label>
         </div>
         <div class="picker" id="loraPicker">
           <select id="lora" aria-label="选择 LoRA"></select>
@@ -72,7 +73,7 @@
         <button type="button" class="link" id="charReset" hidden>改过了，恢复成 txt 里写的</button>
       </div>
 
-      <div class="field">
+      <div class="field" data-needs="pair">
         <label class="name" for="lora2">第二个人</label>
         <select id="lora2"></select>
         <div id="second" hidden>
@@ -95,8 +96,8 @@
         </div>
       </div>
 
-      <fieldset class="field">
-        <legend class="name">尺寸</legend>
+      <fieldset class="field" data-needs="size">
+        <legend class="name">画幅</legend>
         <div class="choices" id="size">
           <label><input type="radio" name="size" value="832x1216"><i class="tall"></i>竖图</label>
           <label><input type="radio" name="size" value="1024x1024"><i class="square"></i>方图</label>
@@ -104,8 +105,8 @@
         </div>
       </fieldset>
 
-      <fieldset class="field">
-        <legend class="name">张数</legend>
+      <fieldset class="field" data-needs="count">
+        <legend class="name">出图数量</legend>
         <div class="choices" id="count">
           <label><input type="radio" name="count" value="1">1</label>
           <label><input type="radio" name="count" value="2">2</label>
@@ -114,47 +115,25 @@
         </div>
       </fieldset>
 
-      <label class="switch">
-        <span><b>放大重绘</b><small>更清楚，但一张要多等不少时间</small></span>
+      <label class="switch" data-needs="hires">
+        <span><b>高清重绘</b><small>放大画面并补充细节，生成时间更长</small></span>
         <input type="checkbox" id="hires">
       </label>
-      <label class="switch">
-        <span><b>固定种子</b><small id="seedText"></small></span>
+      <label class="switch" data-needs="seed">
+        <span><b>锁定种子</b><small id="seedText"></small></span>
         <input type="checkbox" id="lock">
       </label>
 
-      <details class="more">
-        <summary>更多设置</summary>
+      <details class="more" data-needs="params">
+        <summary>高级参数</summary>
         <label class="field"><span class="name">底模</span><select id="ckpt"></select></label>
         <div class="pair">
           <label class="field"><span class="name">步数</span><input id="steps" type="number" inputmode="numeric" min="1" max="60"></label>
           <label class="field"><span class="name">CFG</span><input id="cfg" type="number" inputmode="decimal" min="1" max="15" step="0.5"></label>
         </div>
         <label class="field"><span class="name">种子</span><input id="seed" type="number" inputmode="numeric" min="0"></label>
-        <button type="button" class="free" id="free">释放显存</button>
-        <p class="hint" id="freeText">打游戏前点一下。下次出图会重新加载模型，第一张慢一些。</p>
-        <div class="pair">
-          <button type="button" class="free" id="reload">刷新页面</button>
-          <button type="button" class="free" id="restart">重启 ComfyUI</button>
-        </div>
-        <p class="hint" id="restartText" role="status">加了新 LoRA 点“刷新页面”就行，不用重启。</p>
-        <button type="button" class="free" id="restore" hidden></button>
-        <label class="switch">
-          <span><b>离线看图和收藏</b><small id="offlineText"></small></span>
-          <input type="checkbox" id="offline">
-        </label>
-        <label class="switch">
-          <span><b>作图完成发通知</b><small id="pushHint"></small></span>
-          <input type="checkbox" id="push">
-        </label>
-        <label class="switch">
-          <span><b>打开时要解锁</b><small id="lockHint"></small></span>
-          <input type="checkbox" id="lockOn">
-        </label>
-        <label class="field" id="waitRow" hidden><span class="name">切到后台多久后上锁</span>
-          <select id="lockWait"><option value="0">马上</option><option value="30000">30 秒</option><option value="300000">5 分钟</option></select>
-        </label>
       </details>
+      <button type="button" class="link" id="moreFeatures" hidden>在“设置”中开启更多功能</button>
     </section>
 
     <section class="lib" aria-label="提示词库">
@@ -175,18 +154,44 @@
   </footer>
 
   <dialog id="viewer" class="viewer" tabindex="-1" aria-label="大图">
-    <header><button type="button" id="close">关闭</button><button type="button" data-hide>遮住</button><button type="button" id="fav" aria-pressed="false" hidden>收藏</button></header>
+    <header><button type="button" id="close">关闭</button><button type="button" data-hide data-needs="cover">隐藏</button><button type="button" id="fav" aria-pressed="false" hidden>收藏</button></header>
     <img id="big" alt="放大的图片">
     <p class="tip" id="tip" role="status" hidden></p>
-    <div class="actions">
-      <button type="button" id="reuse">用此参数</button>
+    <div class="fix-stage" id="faceStage" hidden><div class="face-box" id="faceBox" hidden><i></i><i></i><i></i><i></i></div></div>
+    <div class="face" id="facePanel" hidden>
+      <div class="choices" id="faceMode" role="radiogroup" aria-label="怎么修">
+        <label><input type="radio" name="faceMode" value="local" checked>局部精修</label>
+        <label><input type="radio" name="faceMode" value="whole">全局修复</label>
+      </div>
+      <div class="face-info"><p class="hint" id="faceText" role="status"></p><canvas id="facePeek" width="216" height="216" aria-hidden="true" hidden></canvas></div>
+      <div id="faceLocal">
+        <div class="choices" id="faceWhat" role="radiogroup" aria-label="框里是什么">
+          <label><input type="radio" name="faceWhat" value="face" checked>脸、眼睛</label>
+          <label><input type="radio" name="faceWhat" value="hand">手</label>
+          <label><input type="radio" name="faceWhat" value="other">别的</label>
+        </div>
+      </div>
+      <div class="choices" id="faceWho" role="radiogroup" aria-label="修谁" hidden>
+        <label><input type="radio" name="faceWho" value="1" checked><span></span></label>
+        <label><input type="radio" name="faceWho" value="2"><span></span></label>
+      </div>
+      <div class="choices" id="facePower" role="radiogroup" aria-label="重画多少">
+        <label><input type="radio" name="facePower" value="0">轻修</label>
+        <label><input type="radio" name="facePower" value="1" checked>标准</label>
+        <label><input type="radio" name="facePower" value="2">重画</label>
+      </div>
+      <div class="actions"><button type="button" id="faceCancel">取消</button><button type="button" id="faceFixGo" class="main" disabled>开始修</button></div>
+    </div>
+    <div class="actions" id="viewActions">
+      <button type="button" id="face" data-needs="fix">修复</button>
+      <button type="button" id="reuse" data-needs="reuse">复用参数</button>
       <button type="button" id="remove" class="danger">删除</button>
       <button type="button" id="save" class="main">保存原图</button>
     </div>
   </dialog>
 
   <dialog id="batch" class="batch" tabindex="-1" aria-labelledby="picks">
-    <header><b id="picks" role="status"></b><button type="button" data-hide>遮住</button><button type="button" id="all">全选</button></header>
+    <header><b id="picks" role="status"></b><button type="button" data-hide data-needs="cover">隐藏</button><button type="button" id="all">全选</button></header>
     <div class="scroll" id="gridScroll"><div class="grid" id="grid"></div></div>
     <div class="actions">
       <button type="button" id="batchClose">关闭</button>
@@ -206,8 +211,52 @@
     </div>
   </dialog>
 
+  <dialog id="settings" class="editor settings" tabindex="-1" aria-labelledby="settingsName">
+    <header><span></span><b id="settingsName">设置</b><button type="button" id="settingsClose">完成</button></header>
+    <div class="scroll">
+      <h2>功能管理</h2>
+      <p class="hint">按需开启。关闭的功能不参与出图，重新开启后会恢复原来的设置。</p>
+      <div class="pair">
+        <button type="button" class="free" id="featuresAll">全部开启</button>
+        <button type="button" class="free" id="featuresNone">精简模式</button>
+      </div>
+      <div id="features"></div>
+      <div id="secureOnly">
+      <h2>隐私与通知</h2>
+      <label class="switch">
+        <span><b>离线相册</b><small id="offlineText"></small></span>
+        <input type="checkbox" id="offline">
+      </label>
+      <label class="switch">
+        <span><b>完成通知</b><small id="pushHint"></small></span>
+        <input type="checkbox" id="push">
+      </label>
+      <label class="switch">
+        <span><b>应用锁</b><small id="lockHint"></small></span>
+        <input type="checkbox" id="lockOn">
+      </label>
+      <label class="field" id="waitRow" hidden><span class="name">离开后自动上锁</span>
+        <select id="lockWait"><option value="0">立即</option><option value="30000">30 秒后</option><option value="300000">5 分钟后</option></select>
+      </label>
+      </div>
+      <h2>电脑</h2>
+      <button type="button" class="free" id="free">释放显存</button>
+      <p class="hint" id="freeText">玩游戏前使用，把显存让给其他程序。下次出图需重新加载模型，首张较慢。</p>
+      <div class="pair">
+        <button type="button" class="free" id="reload">刷新页面</button>
+        <button type="button" class="free" id="restart">重启 ComfyUI</button>
+      </div>
+      <p class="hint" id="restartText" role="status">添加新 LoRA 后，刷新页面即可，无需重启。</p>
+      <button type="button" class="free" id="restore" hidden></button>
+      <h2>关于</h2>
+      <p class="hint"><b id="version">出图</b><br><span id="updateText" role="status"></span></p>
+      <div class="news" id="updateNews"></div>
+      <button type="button" class="free" id="updateGo">检查更新</button>
+    </div>
+  </dialog>
+
   <dialog id="polisher" class="editor" tabindex="-1" aria-labelledby="polishName">
-    <header><button type="button" id="polishClose">取消</button><b id="polishName">给画面补细节</b><button type="button" id="polishUse">加进去</button></header>
+    <header><button type="button" id="polishClose">取消</button><b id="polishName">智能润色</b><button type="button" id="polishUse">加进去</button></header>
     <div class="scroll">
       <p class="hint" id="polishText" role="status"></p>
       <div class="chips" id="polishTags"></div>
@@ -223,7 +272,7 @@
     <button type="button" id="eraseCancel">取消</button>
   </dialog>
 
-  <dialog id="cover" class="cover" aria-label="已遮住"><button type="button" id="coverOff">点一下回来</button></dialog>
+  <dialog id="cover" class="cover" aria-label="已隐藏"><button type="button" id="coverOff"><span>轻点恢复</span></button></dialog>
 
   <dialog id="gate" class="lock" aria-labelledby="lockTitle">
     <b id="lockTitle"></b>
