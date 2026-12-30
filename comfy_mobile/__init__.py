@@ -12,7 +12,7 @@ from PIL import Image
 import folder_paths
 from server import PromptServer
 
-from . import https, polish, push, restart, trash, update
+from . import https, launch, polish, push, restart, trash, update
 
 NODE_CLASS_MAPPINGS = {}
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -155,6 +155,7 @@ async def notes(request):
 app = PromptServer.instance.app
 app.on_startup.append(https.start)
 app.on_startup.append(push.start)
+app.on_startup.append(launch.start)
 app.router.add_get("/m", home)
 app.router.add_get("/m/", home)
 app.router.add_get("/m/api/images", images)
