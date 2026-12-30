@@ -79,6 +79,13 @@
           </div>
           <label class="sub" for="character2">第二个人的角色词</label>
           <textarea id="character2" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+          <span class="sub" id="side2Name">第二个人站哪边</span>
+          <div class="choices" id="side2" role="radiogroup" aria-labelledby="side2Name">
+            <label><input type="radio" name="side2" value="left">左边</label>
+            <label><input type="radio" name="side2" value="right">右边</label>
+            <label><input type="radio" name="side2" value="none">不分</label>
+          </div>
+          <p class="hint" id="side2Text"></p>
           <p class="hint">两人的强度都放 0.6 到 0.7，用横图。人数会自动算好，动作写在“画面”里。</p>
         </div>
       </div>

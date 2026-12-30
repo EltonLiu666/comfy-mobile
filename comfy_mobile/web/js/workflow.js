@@ -10,6 +10,7 @@ export const DEFAULTS = {
   known: null,      // 选中的已有角色 { zh, tag }
   // 第二个人，lora2 空着就是单人
   lora2: "", outfit2: "", character2: "", strength2: 0.65, edited2: false,
+  side2: "right",   // 第二个人在 "right"、"left"，或者 "none" 不分左右
   size: "832x1216", count: 1, steps: 26, cfg: 5.5,
   seed: 0, lock: false, hires: false,
 };
@@ -32,7 +33,31 @@ export function pairPrompt(p) {
     return !m && !/^solo$/i.test(w);
   }).join(", "));
   const heads = Object.entries(count).filter(([, n]) => n).map(([k, n]) => `${n}${k}${n > 1 ? "s" : ""}`);
-  return { scene: [...heads, tidy(p.scene)].filter(Boolean).join(", "), words };
+  // 分左右时每人各用一份：自己的人数和词，加上画面
+  const alone = people.map((list) => [...list.filter((w) => !/^solo$/i.test(w)), tidy(p.scene)].filter(Boolean).join(", "));
+  return { scene: [...heads, tidy(p.scene)].filter(Boolean).join(", "), words, alone };
+}
+
+// 每个人的词只管自己那半边，墨镜、发色就不会戴到另一个人头上。
+// 整体画面只在前半程管构图，之后全交给左右两块。返回接到采样器的正面条件
+function splitSides(g, p, clip, alone, width, height) {
+  const part = Math.round(width * 0.56 / 8) * 8, blend = part * 2 - width;   // 中间重叠一条，柔和过渡
+  const left = p.side2 === "left" ? 1 : 0;   // 左边是第几个人
+  g[30] = { class_type: "ConditioningSetAreaStrength", inputs: { conditioning: ["3", 0], strength: 0.4 } };
+  g[31] = { class_type: "ConditioningSetTimestepRange", inputs: { conditioning: ["30", 0], start: 0, end: 0.5 } };
+  g[32] = { class_type: "SolidMask", inputs: { value: 0, width, height } };
+  g[33] = { class_type: "SolidMask", inputs: { value: 1, width: part, height } };
+  let joined = ["31", 0];
+  [left, 1 - left].forEach((who, i) => {
+    const id = (n) => String(40 + i * 10 + n);
+    g[id(0)] = { class_type: "CLIPTextEncode", inputs: { clip, text: alone[who] } };
+    g[id(1)] = { class_type: "FeatherMask", inputs: { mask: ["33", 0], left: i ? blend : 0, top: 0, right: i ? 0 : blend, bottom: 0 } };
+    g[id(2)] = { class_type: "MaskComposite", inputs: { destination: ["32", 0], source: [id(1), 0], x: i ? width - part : 0, y: 0, operation: "add" } };
+    g[id(3)] = { class_type: "ConditioningSetMask", inputs: { conditioning: [id(0), 0], mask: [id(2), 0], strength: 1, set_cond_area: "default" } };
+    g[id(4)] = { class_type: "ConditioningCombine", inputs: { conditioning_1: joined, conditioning_2: [id(3), 0] } };
+    joined = [id(4), 0];
+  });
+  return joined;
 }
 
 // txt 里“不要”的词，出图时临时接在负面词后面，用户写的负面词一个字都不动
@@ -77,11 +102,12 @@ export function buildWorkflow(p, seed) {
     g[20] = { class_type: "LoraLoader", inputs: { model: [first, 0], clip: [first, 1], lora_name: lora2, strength_model: p.strength2, strength_clip: p.strength2 } };
   }
   if (p.lora2) {
-    // 场景和两个人分开编码再接起来，发色、衣服不容易串
-    const { scene, words } = pairPrompt(p);
+    // 默认左右分开；不分的话，场景和两个人分开编码再接起来
+    const { scene, words, alone } = pairPrompt(p);
     g[3].inputs.text = scene;
     let joined = ["3", 0];
-    words.forEach((text, i) => {
+    if (p.side2 !== "none") joined = splitSides(g, p, clip, alone, width, height);
+    else words.forEach((text, i) => {
       if (!text) return;
       g[21 + i] = { class_type: "CLIPTextEncode", inputs: { clip, text } };
       g[23 + i] = { class_type: "ConditioningConcat", inputs: { conditioning_to: joined, conditioning_from: [String(21 + i), 0] } };

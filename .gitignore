@@ -14,3 +14,7 @@ output/
 __pycache__/
 *.pyc
 *.bak
+
+# 放进来的模型和说明不提交
+models/*
+!models/放模型的地方.txt

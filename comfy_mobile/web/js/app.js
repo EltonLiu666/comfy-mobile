@@ -52,7 +52,7 @@ function fill() {
   $("strength").value = p.strength;
   $("lock").checked = p.lock;
   $("hires").checked = p.hires;
-  for (const k of ["size", "count"]) for (const r of $(k).querySelectorAll("input")) r.checked = r.value === String(p[k]);
+  for (const k of ["size", "count", "side2"]) for (const r of $(k).querySelectorAll("input")) r.checked = r.value === String(p[k]);
   sync();
 }
 
@@ -60,6 +60,7 @@ function sync() {
   $("strengthOut").value = Number(p.strength).toFixed(2);
   $("strength2Out").value = Number(p.strength2).toFixed(2);
   $("second").hidden = !p.lora2;
+  $("side2Text").textContent = p.side2 === "none" ? "两个人贴得很近时用这个，但墨镜、发色容易串到另一个人身上。" : "每人的词只管自己那半边，不容易串。出图会慢一些。";
   const known = p.source === "known";
   $("loraPicker").hidden = known;
   $("knownPicker").hidden = !known;
@@ -488,6 +489,7 @@ $("lock").addEventListener("change", (e) => {
   fill();
 });
 $("size").addEventListener("change", (e) => { p.size = e.target.value; sync(); if (!current) show(null); });
+$("side2").addEventListener("change", (e) => { p.side2 = e.target.value; sync(); });
 $("count").addEventListener("change", (e) => { p.count = Number(e.target.value); sync(); });
 
 $("go").onclick = go;
@@ -881,7 +883,7 @@ $("close").onclick = () => $("viewer").close();
 $("reuse").onclick = () => {
   for (const k of Object.keys(undo)) { delete undo[k]; clearLabel(k); }
   rememberLora();
-  p = { ...DEFAULTS, ...current.params, count: 1, lock: true };
+  p = { ...DEFAULTS, side2: "none", ...current.params, count: 1, lock: true };   // 旧图出的时候还不分左右
   p.ckpt = choicesHas("ckpt", p.ckpt) ? p.ckpt : $("ckpt").options[0]?.value ?? "";
   if (!choicesHas("lora", p.lora)) { if (p.source === "lora") notice(`找不到这张图用的 LoRA：${p.lora}`); p.lora = ""; }
   if (p.lora2 && !choicesHas("lora2", p.lora2)) { notice(`找不到第二个人的 LoRA：${p.lora2}`); second(""); }
