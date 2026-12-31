@@ -356,7 +356,7 @@ function progress(fraction) { part = fraction; refreshStatus(); }
 function refreshStatus() {
   store.set("jobs", { jobs, total, done });
   const busy = jobs.length > 0;
-  $("stop").hidden = !online || !(busy || remaining);
+  $("stop").hidden = !online || !busy;   // 只能停这台手机自己提交的
   let text = "";
   if (!online) text = restarting ? "ComfyUI 正在重启" : busy ? "正在重新连接，电脑还在继续出图" : !tried ? "正在连接电脑" : offline.enabled() ? "电脑没开，可以看手机里存的图" : "连不上电脑，正在重试";
   else if (busy) text = `第 ${done + 1} 张，共 ${total} 张，${part ? `${Math.round(part * 100)}%` : "准备中"}`;
@@ -482,11 +482,11 @@ $("count").addEventListener("change", (e) => { p.count = Number(e.target.value);
 $("go").onclick = go;
 $("stop").onclick = async () => {
   $("stop").disabled = true;
-  round++;
+  round++;   // 还没提交完的那几张也不再提交
+  const mine = [...jobs];
   try {
-    await api.stopAll();
-    jobs = [];
-    remaining = 0;
+    await api.cancel(mine);
+    jobs = jobs.filter((id) => !mine.includes(id));
     notice();
   } catch { notice("没停成，电脑没有回应。再点一次“终止任务”。"); }
   $("stop").disabled = false;

@@ -44,14 +44,13 @@ export async function submit(prompt, params) {
   });
   return r.prompt_id;
 }
-// 正在跑的和排队的全部停掉，包括电脑网页上点的
-export async function stopAll() {
-  const replies = [await post("/queue", { clear: true }), await post("/interrupt", {})];
-  if (replies.some((r) => !r.ok)) throw new Error("stop failed");
-}
+// 只停这几个任务，电脑网页或别的手机提交的不碰
 export async function cancel(ids) {
-  await post("/queue", { delete: ids });
-  for (const prompt_id of ids) await post("/interrupt", { prompt_id });
+  const must = (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); };
+  must(await post("/queue", { delete: ids }));   // 先删还在排队的
+  // 再停正在跑的。旧版 ComfyUI 的 /interrupt 不认 prompt_id，会见谁停谁，所以先确认跑着的是自己的
+  const running = (await json("/queue")).queue_running.map((x) => x[1]);
+  for (const prompt_id of running.filter((id) => ids.includes(id))) must(await post("/interrupt", { prompt_id }));
 }
 export async function free() {
   const r = await post("/free", { unload_models: true, free_memory: true });
