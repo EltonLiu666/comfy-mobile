@@ -74,26 +74,18 @@
       </div>
 
       <div class="field" data-needs="pair">
-        <label class="name" for="lora2">第二个人</label>
-        <select id="lora2"></select>
-        <div id="second" hidden>
-          <div class="choices outfits" id="outfit2" role="radiogroup" aria-label="第二个人的服装" hidden></div>
-          <div class="slider">
-            <label for="strength2">强度</label>
-            <input id="strength2" type="range" min="0" max="1.2" step="0.05">
-            <output id="strength2Out" for="strength2"></output>
-          </div>
-          <label class="sub" for="character2">第二个人的角色词</label>
-          <textarea id="character2" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-          <span class="sub" id="side2Name">第二个人站哪边</span>
-          <div class="choices" id="side2" role="radiogroup" aria-labelledby="side2Name">
-            <label><input type="radio" name="side2" value="left">左边</label>
-            <label><input type="radio" name="side2" value="right">右边</label>
-            <label><input type="radio" name="side2" value="none">不分</label>
-          </div>
-          <p class="hint" id="side2Text"></p>
-          <p class="hint">两人的强度都放 0.6 到 0.7，用横图。人数会自动算好，动作写在“画面”里。</p>
+        <div id="roles"></div>
+        <button type="button" class="free" id="roleAdd">添加角色</button>
+        <p class="hint warn" id="roleWarn" hidden></p>
+        <div id="rolePlace" hidden>
+          <label class="switch">
+            <span><b>按站位分开画</b><small>每个角色只画在自己的位置，特征不容易混淆。角色贴得很近时可以关闭</small></span>
+            <input type="checkbox" id="apart">
+          </label>
+          <div class="order" id="order" role="group" aria-label="从左到右的站位"></div>
+          <p class="hint" id="orderHint">左右拖动，调整从左到右的站位</p>
         </div>
+        <p class="hint" id="roleTip" hidden></p>
       </div>
 
       <fieldset class="field" data-needs="size">
@@ -174,10 +166,7 @@
           <label><input type="radio" name="faceWhat" value="back">背景</label>
         </div>
       </div>
-      <div class="choices" id="faceWho" role="radiogroup" aria-label="修谁" hidden>
-        <label><input type="radio" name="faceWho" value="1" checked><span></span></label>
-        <label><input type="radio" name="faceWho" value="2"><span></span></label>
-      </div>
+      <div class="choices" id="faceWho" role="radiogroup" aria-label="修谁" hidden></div>
       <div class="choices" id="facePower" role="radiogroup" aria-label="重画多少">
         <label><input type="radio" name="facePower" value="0">轻修</label>
         <label><input type="radio" name="facePower" value="1" checked>标准</label>

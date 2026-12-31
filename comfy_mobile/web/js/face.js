@@ -1,5 +1,6 @@
 // 修复：局部精修是框住一块，放大重画再贴回原图；全局修复是整张重画一遍
-import { fixArea } from "./workflow.js";
+import { names } from "./roles.js";
+import { fixArea, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const chosen = (id) => $(id).querySelector(":checked").value;
@@ -77,34 +78,26 @@ function moved(e) {
   draw();
 }
 
-// 送去修的选项。双人分左右时，看框在哪边就知道是谁
+// 送去修的选项。按站位分开画的，看框在哪一块就知道是谁
 function options() {
   const { W, H } = full(), p = shot.params;
   const all = { kind: whole() ? "whole" : chosen("faceWhat"), width: W, height: H, power: Number(chosen("facePower")) };
   if (whole()) return all;
   const b = Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.floor(v)]));
-  const right = b.x + b.w / 2 > W / 2;
-  const second = asks() ? chosen("faceWho") === "2" : Boolean(p.lora2) && right === (p.side2 === "right");
-  return { ...all, ...b, second };
+  const slot = Math.min(Math.floor((b.x + b.w / 2) / W * p.order.length), p.order.length - 1);
+  return { ...all, ...b, who: asks() ? Number(chosen("faceWho")) : p.apart ? p.order[slot] : 0 };
 }
 
-// LoRA 的简称：取文件名里第一段像名字的，比如 AB-Name-Skin… 就是 Name。两个简称一样就用全名
-function names() {
-  const p = shot.params;
-  const files = [p.source === "known" ? p.known?.zh || p.known?.tag || "" : p.lora, p.lora2].map((f) => (f ?? "").split(/[\\/]/).pop().replace(/\.safetensors$/i, ""));
-  const short = files.map((f) => f.split(/[-_\s(（.]+/).find((w) => w.length > 2 && !/^\d+$/.test(w)) ?? f);
-  const same = short[0].toLowerCase() === short[1].toLowerCase();
-  return (same ? files : short).map((n, i) => n || `第${i ? "二" : "一"}个人`);
-}
+const many = () => shot.params.others.length > 0;
 
-// 双人不分左右的，才要问修谁
-const asks = () => Boolean(shot.params.lora2) && chosen("faceWhat") !== "back" && !["left", "right"].includes(shot.params.side2);
+// 多人不分站位的，才要问修谁
+const asks = () => many() && !shot.params.apart && chosen("faceWhat") !== "back";
 
 function hint() {
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
   if (!box) return "在图上点一下，或者按住拖一个框";
   const o = options(), times = fixArea(o).k;
-  const who = shot.params.lora2 && o.kind !== "back" && !asks() ? `，修的是 ${names()[Number(o.second)]}` : "";
+  const who = many() && o.kind !== "back" && !asks() ? `，修的是 ${names(shot.params)[o.who]}` : "";
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
 }
 
@@ -134,10 +127,14 @@ function pick() {
 export const active = () => Boolean(shot);
 
 export function open(target) {
-  shot = target;
+  shot = { ...target, params: upgrade(target.params) };
   box = drag = null;
-  for (const id of ["faceMode", "faceWhat", "faceWho"]) $(id).querySelector("input").checked = true;
-  $("faceWho").querySelectorAll("span").forEach((s, i) => { s.textContent = names()[i]; });
+  for (const id of ["faceMode", "faceWhat"]) $(id).querySelector("input").checked = true;
+  $("faceWho").replaceChildren(...names(shot.params).map((name, i) => {
+    const label = document.createElement("label");
+    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "faceWho", value: i, checked: !i }), name);
+    return label;
+  }));
   $("facePower").querySelectorAll("input")[1].checked = true;
   $("viewActions").hidden = true;
   $("facePanel").hidden = false;

@@ -8,8 +8,9 @@ import * as face from "./face.js";
 import * as features from "./features.js";
 import * as library from "./library.js";
 import * as polish from "./polish.js";
+import * as roles from "./roles.js";
 import * as update from "./update.js";
-import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, tidy } from "./workflow.js";
+import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, people, tidy, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -17,7 +18,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 存不了就算了 */ } },
 };
 
-let p = { ...DEFAULTS, ...store.get("params", {}) };
+let p = { ...DEFAULTS, ...upgrade(store.get("params", {})) };
 let perLora = store.get("perLora", {});   // 每个角色各记一份角色词和强度
 let notes = {};
 let recent = [];                          // 电脑上最近的图片
@@ -48,22 +49,18 @@ function fill() {
   $("lora").value = p.lora;
   for (const r of $("source").querySelectorAll("input")) r.checked = r.value === p.source;
   drawOutfits("outfit", p.lora, p.outfit);
-  drawOutfits("outfit2", p.lora2, p.outfit2);
-  $("lora2").value = p.lora2;
-  $("character2").value = p.character2;
-  $("strength2").value = p.strength2;
   $("strength").value = p.strength;
   $("lock").checked = p.lock;
   $("hires").checked = p.hires;
-  for (const k of ["size", "count", "side2"]) for (const r of $(k).querySelectorAll("input")) r.checked = r.value === String(p[k]);
+  for (const k of ["size", "count"]) for (const r of $(k).querySelectorAll("input")) r.checked = r.value === String(p[k]);
+  roles.draw();
   sync();
 }
 
 function sync() {
+  roles.sync();
+  $("sourceName").textContent = p.others.length ? "角色 1" : features.on("known") ? "角色" : "角色 LoRA";
   $("strengthOut").value = Number(p.strength).toFixed(2);
-  $("strength2Out").value = Number(p.strength2).toFixed(2);
-  $("second").hidden = !p.lora2;
-  $("side2Text").textContent = p.side2 === "none" ? "两个人贴得很近时用这个，但墨镜、发色容易串到另一个人身上。" : "每人的词只管自己那半边，不容易串。出图会慢一些。";
   const known = p.source === "known";
   $("loraPicker").hidden = known;
   $("knownPicker").hidden = !known;
@@ -91,10 +88,9 @@ function currentNote() {
   return note.sets.find((x) => x.name === p.outfit) ?? note;
 }
 
-// txt 里“不要”的词，两个人的合在一起
+// txt 里“不要”的词，所有角色的合在一起
 function avoidOf() {
-  const second = p.lora2 && setsOf(p.lora2).find((x) => x.name === p.outfit2);
-  return [p.source === "lora" && p.lora ? currentNote()?.avoid : "", second?.avoid].filter(Boolean).join(", ");
+  return [p.source === "lora" && p.lora ? currentNote()?.avoid : "", ...roles.avoid(p)].filter(Boolean).join(", ");
 }
 
 // 上次选的那套还在就用它，不然用第一套
@@ -119,17 +115,6 @@ function drawOutfits(id, lora, chosen) {
     label.append(Object.assign(document.createElement("input"), { type: "radio", name: id, value: name, checked: name === chosen }), name);
     return label;
   }));
-}
-
-// 第二个人：换 LoRA 或换服装都按 txt 重新填。两个 LoRA 叠着用，强度封顶 0.7
-function second(lora, outfit) {
-  const sets = setsOf(lora);
-  const set = sets.find((x) => x.name === outfit) ?? sets[0] ?? (notes[lora] !== undefined ? parseNote(notes[lora]) : null);
-  p.lora2 = lora;
-  p.outfit2 = set?.name ?? "";
-  p.character2 = lora ? set?.words ?? "" : "";
-  p.strength2 = Math.min(set?.strength ?? 0.65, 0.7);
-  p.edited2 = false;
 }
 
 // 先记下当前角色改过的词，再换到别的角色
@@ -246,7 +231,7 @@ let touch = null;
 addEventListener("touchstart", (e) => {
   const t = e.touches[0];
   // 这些地方自己要横着滑，弹窗开着时也不管
-  const busy = e.touches.length > 1 || document.querySelector("dialog[open]") || e.target.closest?.('.strip, input[type="range"], select, textarea:focus, input:focus');
+  const busy = e.touches.length > 1 || document.querySelector("dialog[open]") || e.target.closest?.('.strip, .order, input[type="range"], select, textarea:focus, input:focus');
   touch = busy ? null : { x: t.clientX, y: t.clientY, at: Date.now() };
 }, { passive: true });
 addEventListener("touchcancel", () => { touch = null; });
@@ -473,10 +458,6 @@ for (const k in NUMBER) $(k).addEventListener("change", (e) => {
 $("strength").addEventListener("input", (e) => { p.strength = Number(e.target.value); rememberLora(); sync(); });
 $("charReset").onclick = () => { delete perLora[loraKey()]; store.set("perLora", perLora); restoreLora(); };
 $("outfit").addEventListener("change", (e) => switchOutfit(e.target.value));
-$("lora2").addEventListener("change", (e) => { second(e.target.value); fill(); });
-$("outfit2").addEventListener("change", (e) => { second(p.lora2, e.target.value); fill(); });
-$("character2").addEventListener("input", (e) => { p.character2 = e.target.value; p.edited2 = true; sync(); });
-$("strength2").addEventListener("input", (e) => { p.strength2 = Number(e.target.value); p.edited2 = true; sync(); });
 $("source").addEventListener("change", (e) => switchSource(e.target.value));
 $("find").addEventListener("input", find);
 $("find").addEventListener("focus", () => {
@@ -496,7 +477,6 @@ $("lock").addEventListener("change", (e) => {
   fill();
 });
 $("size").addEventListener("change", (e) => { p.size = e.target.value; sync(); if (!current) show(null); });
-$("side2").addEventListener("change", (e) => { p.side2 = e.target.value; sync(); });
 $("count").addEventListener("change", (e) => { p.count = Number(e.target.value); sync(); });
 
 $("go").onclick = go;
@@ -565,10 +545,9 @@ face.start({
   async start(shot, b) {
     if (!online) return "电脑没连上，修不了。";
     // 旧图的参数可能不全；底模换过名字就用现在的
-    const used = { ...DEFAULTS, side2: "none", ...shot.params };
+    const used = { ...DEFAULTS, ...upgrade(shot.params) };
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
-    const first = used.source === "known" ? "" : used.lora;
-    const need = b.kind === "whole" ? [first, used.lora2] : b.kind === "back" ? [] : [b.second ? used.lora2 : first];
+    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" ? [] : [people(used)[b.who].lora];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
     try {
@@ -592,6 +571,17 @@ face.start({
 $("face").onclick = () => face.open(current);
 $("viewer").addEventListener("close", () => { if (face.active()) face.close(); });
 
+/* ---------- 角色 2 起 ---------- */
+
+let loraList = [];   // 电脑上有的 LoRA
+roles.start({
+  params: () => p,
+  notes: () => notes,
+  loras: () => loraList,
+  changed: fill,   // 加减角色、换 LoRA，整页重画
+  typed: sync,     // 只是打字、拖动，不重画，免得输入框失去焦点
+});
+
 /* ---------- 功能开关 ---------- */
 
 features.start({
@@ -600,9 +590,8 @@ features.start({
   changed(id, on, patch) {
     if (id === "known" && !on && p.source === "known") switchSource("lora");
     if (id === "library" && !on && $("main").dataset.view === "lib") turnTo("form");
-    Object.assign(p, patch);
-    // 收起来之后，电脑上可能已经删了那个 LoRA
-    if (p.lora2 && loaded && !choicesHas("lora2", p.lora2)) second("");
+    p = { ...p, ...upgrade({ others: p.others, order: p.order, apart: p.apart, ...("lora2" in patch ? { others: undefined } : {}), ...patch }) };
+    if (loaded) roles.check(p);   // 收起来之后，电脑上可能已经删了那个 LoRA
     fill();
   },
 });
@@ -637,7 +626,7 @@ function addToScene(text) {
 library.start({ copy: copyText, paste: (text, b) => flash(b, addToScene(text) ? "已粘贴" : "已经有了") });
 // 角色词也给模型看，免得补出来的跟角色对不上；加只加到画面里
 polish.start({
-  input: () => ({ scene: p.scene, character: p.lora2 ? `${p.character}, ${p.character2}` : p.character }),
+  input: () => ({ scene: p.scene, character: people(p).map((x) => x.character).filter(Boolean).join(", ") }),
   add: addToScene,
 });
 
@@ -1021,13 +1010,14 @@ $("close").onclick = () => $("viewer").close();
 $("reuse").onclick = () => {
   for (const k of Object.keys(undo)) { delete undo[k]; clearLabel(k); }
   rememberLora();
-  p = { ...DEFAULTS, side2: "none", ...current.params, count: 1, lock: true };   // 旧图出的时候还不分左右
+  p = { ...DEFAULTS, ...upgrade(current.params), count: 1, lock: true };
   const opened = features.need(p);
   if (opened.length) notice(`已为这张图开启：${opened.join("、")}。可在“设置”中关闭。`);
   p.ckpt = choicesHas("ckpt", p.ckpt) ? p.ckpt : $("ckpt").options[0]?.value ?? "";
   if (!choicesHas("lora", p.lora)) { if (p.source === "lora") notice(`找不到这张图用的 LoRA：${p.lora}`); p.lora = ""; }
-  if (p.lora2 && !choicesHas("lora2", p.lora2)) { notice(`找不到第二个人的 LoRA：${p.lora2}`); second(""); }
-  p.edited2 = true;   // 照那张图的词来，别被 txt 盖掉
+  for (const x of p.others) x.edited = true;   // 照那张图的词来，别被 txt 盖掉
+  const lost = roles.check(p);
+  if (lost.length) notice(`找不到这些角色的 LoRA：${lost.join("、")}`);
   fill();
   checkLora();
   if (!setsOf(p.lora).some((x) => x.name === p.outfit)) p.outfit = defaultOutfit();
@@ -1055,8 +1045,8 @@ function applyModels(ckpts, loras, n) {
   notes = n;
   p.ckpt = choices($("ckpt"), ckpts, p.ckpt);
   p.lora = choices($("lora"), loras, p.lora, "不用");
-  const lora2 = choices($("lora2"), loras, p.lora2, "不加");
-  if (lora2 !== p.lora2 || !p.edited2) second(lora2, p.outfit2);
+  loraList = loras;
+  roles.check(p);
   if (!setsOf(p.lora).some((x) => x.name === p.outfit)) p.outfit = defaultOutfit();
   const note = currentNote();
   if (p.source === "lora" && note && !perLora[loraKey()]) { p.character = note.words; p.strength = note.strength ?? 0.8; }

@@ -8,9 +8,9 @@ export const DEFAULTS = {
   outfit: "",       // txt 里写了几套衣服时，选中的那套
   source: "lora",   // "lora" 或 "known"（底模已有的角色）
   known: null,      // 选中的已有角色 { zh, tag }
-  // 第二个人，lora2 空着就是单人
-  lora2: "", outfit2: "", character2: "", strength2: 0.65, edited2: false,
-  side2: "right",   // 第二个人在 "right"、"left"，或者 "none" 不分左右
+  others: [],       // 角色 2 起，每个是 { lora, outfit, character, strength, edited }，lora 可以空着
+  order: [0],       // 从左到右站的是第几个角色，0 是角色 1
+  apart: true,      // 按站位分开画；关掉就由模型自由安排
   size: "832x1216", count: 1, steps: 26, cfg: 5.5,
   seed: 0, lock: false, hires: false,
 };
@@ -23,39 +23,67 @@ export function positivePrompt(p) {
   return [tidy(p.character), tidy(p.scene)].filter(Boolean).join(", ");
 }
 
-// 双人时把各自的 1girl、1boy 合起来算人数，solo 去掉，不然模型只画一个
-export function pairPrompt(p) {
-  const people = [p.character, p.character2].map((s) => tidy(s).split(", ").filter(Boolean));
+export const MOST = 4;      // 最多几个角色
+export const ENOUGH = 2;    // 超过几个就提醒效果可能不好
+const ROLE = { lora: "", outfit: "", character: "", strength: 0.65, edited: false };
+
+// 以前只有“第二个人”，存的是 lora2、side2 这些。旧图和旧设置都先转成现在的样子
+export function upgrade(old) {
+  const { lora2, outfit2, character2, strength2, edited2, side2, ...p } = old ?? {};
+  const pair = !p.others && lora2;
+  const others = pair ? [{ lora: lora2, outfit: outfit2 ?? "", character: character2 ?? "", strength: strength2 ?? 0.65, edited: edited2 ?? true }] : p.others ?? [];
+  p.others = others.slice(0, MOST - 1).map((r) => ({ ...ROLE, ...r }));
+  if (pair) {
+    p.apart = side2 === "left" || side2 === "right";   // 更早的图还不分左右
+    p.order = side2 === "left" ? [1, 0] : [0, 1];
+  }
+  const all = [0, ...p.others.map((_, i) => i + 1)];
+  if (!Array.isArray(p.order) || [...p.order].sort().join() !== all.join()) p.order = all;
+  return p;
+}
+
+// 所有角色，第一个是角色 1
+export const people = (p) => [
+  { lora: p.source === "known" ? "" : p.lora, character: p.character, strength: p.strength }, ...(p.others ?? [])];
+
+// 多人时把各自的 1girl、1boy 合起来算人数，solo 去掉，不然模型只画一个
+export function groupPrompt(p) {
+  const lists = people(p).map((r) => tidy(r.character).split(", ").filter(Boolean));
   const count = { girl: 0, boy: 0 };
-  const words = people.map((list) => list.filter((w) => {
+  const words = lists.map((list) => list.filter((w) => {
     const m = w.match(/^(\d)(girl|boy)s?$/i);
     if (m) count[m[2].toLowerCase()] += Number(m[1]);
     return !m && !/^solo$/i.test(w);
   }).join(", "));
   const heads = Object.entries(count).filter(([, n]) => n).map(([k, n]) => `${n}${k}${n > 1 ? "s" : ""}`);
-  // 分左右时每人各用一份：自己的人数和词，加上画面
-  const alone = people.map((list) => [...list.filter((w) => !/^solo$/i.test(w)), tidy(p.scene)].filter(Boolean).join(", "));
+  // 分开画时每人各用一份：自己的人数和词，加上画面
+  const alone = lists.map((list) => [...list.filter((w) => !/^solo$/i.test(w)), tidy(p.scene)].filter(Boolean).join(", "));
   return { scene: [...heads, tidy(p.scene)].filter(Boolean).join(", "), words, alone };
 }
 
-// 每个人的词只管自己那半边，墨镜、发色就不会戴到另一个人头上。
-// 整体画面只在前半程管构图，之后全交给左右两块。返回接到采样器的正面条件
+// 从左数第 i 个人占的一条，相邻的重叠一点，柔和过渡
+function column(i, n, width) {
+  const line = (k) => Math.round(width * k / n / 8) * 8, more = Math.round(width * 0.06 / 8) * 8;
+  const x = i ? line(i) - more : 0, end = i < n - 1 ? line(i + 1) + more : width;
+  return { x, w: end - x, left: i ? more * 2 : 0, right: i < n - 1 ? more * 2 : 0 };
+}
+
+// 每个人的词只管自己站的那一条，墨镜、发色就不会戴到别人头上。
+// 整体画面只在前半程管构图，之后全交给各人的那块。返回接到采样器的正面条件
 function splitSides(g, p, clip, alone, width, height) {
-  const part = Math.round(width * 0.56 / 8) * 8, blend = part * 2 - width;   // 中间重叠一条，柔和过渡
-  const left = p.side2 === "left" ? 1 : 0;   // 左边是第几个人
   g[30] = { class_type: "ConditioningSetAreaStrength", inputs: { conditioning: ["3", 0], strength: 0.4 } };
   g[31] = { class_type: "ConditioningSetTimestepRange", inputs: { conditioning: ["30", 0], start: 0, end: 0.5 } };
   g[32] = { class_type: "SolidMask", inputs: { value: 0, width, height } };
-  g[33] = { class_type: "SolidMask", inputs: { value: 1, width: part, height } };
   let joined = ["31", 0];
-  [left, 1 - left].forEach((who, i) => {
-    const id = (n) => String(40 + i * 10 + n);
+  p.order.forEach((who, i) => {
+    const id = (n) => String(400 + i * 10 + n), { x, w, left, right } = column(i, p.order.length, width);
     g[id(0)] = { class_type: "CLIPTextEncode", inputs: { clip, text: alone[who] } };
-    g[id(1)] = { class_type: "FeatherMask", inputs: { mask: ["33", 0], left: i ? blend : 0, top: 0, right: i ? 0 : blend, bottom: 0 } };
-    g[id(2)] = { class_type: "MaskComposite", inputs: { destination: ["32", 0], source: [id(1), 0], x: i ? width - part : 0, y: 0, operation: "add" } };
-    g[id(3)] = { class_type: "ConditioningSetMask", inputs: { conditioning: [id(0), 0], mask: [id(2), 0], strength: 1, set_cond_area: "default" } };
-    g[id(4)] = { class_type: "ConditioningCombine", inputs: { conditioning_1: joined, conditioning_2: [id(3), 0] } };
-    joined = [id(4), 0];
+    g[id(1)] = { class_type: "SolidMask", inputs: { value: 1, width: w, height } };
+    g[id(2)] = { class_type: "FeatherMask", inputs: { mask: [id(1), 0], left, top: 0, right, bottom: 0 } };
+    g[id(3)] = { class_type: "MaskComposite", inputs: { destination: ["32", 0], source: [id(2), 0], x, y: 0, operation: "add" } };
+    g[id(4)] = { class_type: "ConditioningSetMask", inputs: { conditioning: [id(0), 0], mask: [id(3), 0], strength: 1, set_cond_area: "default" } };
+    g[id(5)] = { class_type: "ConditioningCombine", inputs: { conditioning_1: joined, conditioning_2: [id(4), 0] } };
+    joined = [id(5), 0];
   });
   return joined;
 }
@@ -63,7 +91,7 @@ function splitSides(g, p, clip, alone, width, height) {
 // txt 里“不要”的词，出图时临时接在负面词后面，用户写的负面词一个字都不动
 // 画面或角色词里自己写了的就不挡，免得跟新衣服打架；负面词里本来就有的不重复加
 export function avoidWords(p) {
-  const wanted = tidy([p.character, p.scene, p.lora2 ? p.character2 : ""].join(",")).toLowerCase();
+  const wanted = tidy([p.scene, ...people(p).map((r) => r.character)].join(",")).toLowerCase();
   const already = new Set(tidy(p.negative).toLowerCase().split(", "));
   return [...new Set(tidy(p.avoid ?? "").split(", "))].filter((w) => w && !wanted.includes(w.toLowerCase()) && !already.has(w.toLowerCase())).join(", ");
 }
@@ -76,10 +104,10 @@ function stamp() {
 
 export function buildWorkflow(p, seed) {
   const [width, height] = p.size.split("x").map(Number);
-  const lora = p.source === "known" ? "" : p.lora;
-  const lora2 = p.lora2 && p.lora2 !== lora ? p.lora2 : "";
-  const first = lora ? "2" : "1";
-  const last = lora2 ? "20" : first;
+  // 每个角色的 LoRA 依次挂上，同一个只挂一次
+  const loras = people(p).filter((r, i, all) => r.lora && all.findIndex((x) => x.lora === r.lora) === i);
+  const loader = (i) => (i ? String(200 + i) : "2");
+  const last = loras.length ? loader(loras.length - 1) : "1";
   const model = [last, 0];
   const clip = [last, 1];
   const vae = ["1", 2];
@@ -95,23 +123,21 @@ export function buildWorkflow(p, seed) {
     7: { class_type: "VAEDecodeTiled", inputs: { samples: ["6", 0], vae, ...tiles } },
     8: { class_type: "SaveImage", inputs: { images: ["7", 0], filename_prefix: `mobile/img_${stamp()}` } },
   };
-  if (lora) {
-    g[2] = { class_type: "LoraLoader", inputs: { model: ["1", 0], clip: ["1", 1], lora_name: lora, strength_model: p.strength, strength_clip: p.strength } };
-  }
-  if (lora2) {
-    g[20] = { class_type: "LoraLoader", inputs: { model: [first, 0], clip: [first, 1], lora_name: lora2, strength_model: p.strength2, strength_clip: p.strength2 } };
-  }
-  if (p.lora2) {
-    // 默认左右分开；不分的话，场景和两个人分开编码再接起来
-    const { scene, words, alone } = pairPrompt(p);
+  loras.forEach((r, i) => {
+    const from = i ? loader(i - 1) : "1";
+    g[loader(i)] = { class_type: "LoraLoader", inputs: { model: [from, 0], clip: [from, 1], lora_name: r.lora, strength_model: r.strength, strength_clip: r.strength } };
+  });
+  if (p.others.length) {
+    // 默认按站位分开；不分的话，场景和每个人分开编码再接起来
+    const { scene, words, alone } = groupPrompt(p);
     g[3].inputs.text = scene;
     let joined = ["3", 0];
-    if (p.side2 !== "none") joined = splitSides(g, p, clip, alone, width, height);
+    if (p.apart) joined = splitSides(g, p, clip, alone, width, height);
     else words.forEach((text, i) => {
       if (!text) return;
-      g[21 + i] = { class_type: "CLIPTextEncode", inputs: { clip, text } };
-      g[23 + i] = { class_type: "ConditioningConcat", inputs: { conditioning_to: joined, conditioning_from: [String(21 + i), 0] } };
-      joined = [String(23 + i), 0];
+      g[300 + i] = { class_type: "CLIPTextEncode", inputs: { clip, text } };
+      g[320 + i] = { class_type: "ConditioningConcat", inputs: { conditioning_to: joined, conditioning_from: [String(300 + i), 0] } };
+      joined = [String(320 + i), 0];
     });
     sampler.positive = joined;
     g[6].inputs.positive = joined;
@@ -147,7 +173,7 @@ const POWER = { part: [0.35, 0.5, 0.62], whole: [0.25, HIRES.denoise, 0.5] };
 
 // 框住的那块该写什么词
 function partWords(p, b) {
-  const own = tidy(b.second ? p.character2 : p.character).split(", ").filter(Boolean);
+  const own = tidy(people(p)[b.who ?? 0].character).split(", ").filter(Boolean);
   const scene = tidy(p.scene).split(", ").filter(Boolean);
   const pick = (...kinds) => [...own, ...scene].filter((w) => PLAIN.test(w) || kinds.some((k) => k.test(w)));
   if (b.kind === "hand") return {
@@ -199,12 +225,13 @@ export function fixArea(b) {
 }
 
 // b：kind 修哪里（face、hand、leg、hair、body、back、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
-// second 修第二个人，power 重画多少（0 到 2）
+// who 修第几个角色（从 0 数），power 重画多少（0 到 2）
 export function buildFix(p, name, b, seed) {
+  p = upgrade(p);
   if (b.kind === "whole") return buildWholeFix(p, name, b, seed);
   // 背景跟人没关系，不挂 LoRA，免得又画出一个人
-  const lora = b.kind === "back" ? "" : b.second ? p.lora2 : p.source === "known" ? "" : p.lora;
-  const power = b.second ? p.strength2 : p.strength;
+  const { lora: own, strength: power } = people(p)[b.who ?? 0];
+  const lora = b.kind === "back" ? "" : own;
   const last = lora ? "2" : "1";
   const { text, avoid } = partWords(p, b);
   const negative = [tidy(p.negative), avoidWords(p), ...avoid];

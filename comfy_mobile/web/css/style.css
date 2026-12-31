@@ -129,6 +129,13 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .free { width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 8px; background: var(--snow); }
 .free + .hint, .pair + .hint { margin: 6px 0 14px; }
 .picker { margin-top: 10px; }
+.role { margin-bottom: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.role .slider[hidden] { display: none; }
+/* 站位：小块可以左右拖 */
+.order { position: relative; height: 56px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--snow); touch-action: pan-y; }
+.chip { position: absolute; top: 0; height: 100%; padding: 0 6px; border: 3px solid var(--snow); border-radius: 10px; background: var(--violet); color: var(--on-violet); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: left .16s ease-out; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.chip small { margin-right: 5px; opacity: .7; }
+.chip.held { z-index: 1; transition: none; cursor: grabbing; box-shadow: 0 4px 14px rgb(10 14 34 / .35); }
 .outfits { flex-wrap: wrap; margin-top: 10px; }
 .outfits label { flex: 1 0 auto; padding: 0 12px; }
 #find { scroll-margin-top: calc(68px + env(safe-area-inset-top)); }
