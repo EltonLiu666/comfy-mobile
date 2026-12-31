@@ -33,14 +33,10 @@ export async function loraBase(name) {
     return (await json(`/view_metadata/loras?filename=${encodeURIComponent(name)}`)).ss_base_model_version ?? "";
   } catch { return ""; }
 }
-export async function queueIds() {
-  // 断线时请求可能一直挂着，给个时限，下次再问
-  const q = await json("/queue", { signal: AbortSignal.timeout?.(6000) });
-  return [...q.queue_running, ...q.queue_pending].map((x) => x[1]);
-}
 // 队列里的全部任务，正在跑的在前面，后面按先后排好
 export async function queue() {
-  const q = await json("/queue", { cache: "no-store" });
+  // 断线时请求可能一直挂着，给个时限，下次再问
+  const q = await json("/queue", { cache: "no-store", signal: AbortSignal.timeout?.(6000) });
   const inOrder = [...q.queue_pending].sort((a, b) => a[0] - b[0]);
   return [...q.queue_running, ...inOrder].map(([, id, , extra]) =>
     ({ id, client: extra?.client_id ?? "", time: extra?.create_time, ...extra?.mobile_task }));

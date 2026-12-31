@@ -169,6 +169,16 @@ class FakeComfyUI:
 
     # ---------- 给测试用 ----------
 
+    def add_other_phone_jobs(self, n):
+        """另一台手机一次提交了 n 张。"""
+        async def add():
+            for k in range(n):
+                i = f"other{next(self._ids)}"
+                self._extra[i] = {"mobile_task": {"title": f"other · {k + 1}/{n}", "detail": ""}}
+                self._add(i, "mobile-other")
+            await self._status()
+        self._call(add())
+
     def add_desktop_job(self):
         """电脑网页上提交了一个任务。"""
         async def add():

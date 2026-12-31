@@ -353,15 +353,17 @@ function explain(e) {
 
 const twoPass = {};   // 每个任务自己是不是放大重绘，免得中途拨开关把进度算错
 let part = 0;     // 这一张出到哪了，0 到 1
+let ahead = 0;    // 这一张前面还排着几个别的设备的
+let countTimer = 0;
 function progress(fraction) { part = fraction; refreshStatus(); tasks.progress(); }
 
 function refreshStatus() {
   store.set("jobs", { jobs, total, done });
   const busy = jobs.length > 0;
-  $("stop").hidden = !online || !busy;   // 只能停这台手机自己提交的
+  $("stop").hidden = !online || !busy;   // 只能停这台设备自己提交的
   let text = "";
   if (!online) text = restarting ? "ComfyUI 正在重启" : busy ? "正在重新连接，电脑还在继续出图" : !tried ? "正在连接电脑" : offline.enabled() ? "电脑没开，可以看手机里存的图" : "连不上电脑，正在重试";
-  else if (busy) text = `第 ${done + 1} 张，共 ${total} 张，${part ? `${Math.round(part * 100)}%` : "准备中"}`;
+  else if (busy) text = `第 ${done + 1} 张，共 ${total} 张，${part ? `${Math.round(part * 100)}%` : ahead ? `前面还有 ${ahead} 个` : "准备中"}`;
   else if (remaining) text = `电脑上还有 ${remaining} 个别处提交的任务`;
   $("status").textContent = text;
   $("job").hidden = !text;
@@ -440,7 +442,9 @@ async function finish(id, error) {
 async function catchUp() {
   if (!jobs.length) return;
   try {
-    const alive = await api.queueIds();
+    const alive = (await api.queue()).map((task) => task.id);
+    ahead = Math.max(0, alive.indexOf(jobs[0]));
+    refreshStatus();
     for (const id of jobs.filter((j) => !alive.includes(j))) {
       const h = (await api.history(id))[id];
       const failed = h?.status?.messages?.find((m) => m[0] === "execution_error")?.[1];
@@ -453,6 +457,9 @@ function onMessage({ type, data }) {
   if (type === "status") {
     remaining = data.status?.exec_info?.queue_remaining ?? remaining;
     tasks.draw();
+    // 队伍变了，重新数前面还有几个。一次提交好多张时会连着变，等停下来再数
+    clearTimeout(countTimer);
+    countTimer = setTimeout(catchUp, 300);
     return refreshStatus();
   }
   const mine = jobs.includes(data?.prompt_id);

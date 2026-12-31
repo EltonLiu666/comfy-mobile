@@ -5,20 +5,23 @@ const make = (tag, props, ...kids) => { const el = Object.assign(document.create
 let use = {};       // 外面给的 queue()、mine()、progress()、cancelMine(ids)、cancelOther(id)
 let sure = "";      // 点过一次“取消”、等着确认的那个别处任务
 let timer = 0;
+const FEW = 3;      // 别的设备任务不超过这么多就直接列出来，多了收成一条
+const opened = new Set();   // 点开了的设备
 let turn = 0;       // 连着刷新几次时，只认最后一次的结果
 
 const clock = (ms) => new Date(ms).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
 
-// 别处的任务没有名字，就写从哪来的、几点提交的
-function origin({ client, time }) {
-  const from = client.startsWith("mobile-") ? "其他手机或浏览器" : "电脑上的 ComfyUI";
-  return [from, time ? `${clock(time)} 提交` : ""];
-}
+const from = (client) => (client.startsWith("mobile-") ? "其他手机或浏览器" : "电脑上的 ComfyUI");
+
+// 电脑上的 ComfyUI 提交的没有名字，就写从哪来的。都写上几点提交的
+const origin = ({ client, title, time }) => [title || from(client), time ? `${clock(time)} 提交` : ""];
+
+const waiting = (place) => (place ? `前面还有 ${place} 个` : "正在运行");
 
 function row(task, place, mine) {
   const [title, detail] = mine ? [task.title || "出图", task.detail] : origin(task);
   const state = make("small", { className: "state" });
-  state.textContent = place ? `前面还有 ${place} 个` : mine ? working() : "正在运行";
+  state.textContent = !place && mine ? working() : waiting(place);
   if (!place && mine) state.id = "taskNow";
   const asking = sure === task.id;
   const off = make("button", { type: "button", textContent: asking ? "确定取消？" : "取消", className: asking ? "danger" : "" });
@@ -28,6 +31,17 @@ function row(task, place, mine) {
 }
 
 const working = () => { const part = use.progress(); return part ? `正在画，${Math.round(part * 100)}%` : "准备中"; };
+
+// 同一台设备的任务。list 里每一项是 [任务, 前面还有几个]
+function group(client, list) {
+  const rows = list.map(([task, place]) => row(task, place, false));
+  if (rows.length <= FEW) return rows;
+  const box = make("details", { open: opened.has(client) },
+    make("summary", {}, make("b", { textContent: `${from(client)}，${rows.length} 个任务` }), make("small", { textContent: waiting(list[0][1]) })),
+    make("ol", {}, ...rows));
+  box.ontoggle = () => opened[box.open ? "add" : "delete"](client);
+  return [make("li", { className: "group" }, box)];
+}
 
 // 别处的任务可能是电脑上跑了很久的，要点两次才取消
 function ask(id) {
@@ -52,13 +66,16 @@ export async function draw() {
   try { all = await use.queue(); } catch { $("tasksText").textContent = "连不上电脑，看不到任务。"; return; }
   if (now !== turn) return;
   const ids = use.mine();
-  const rows = { true: [], false: [] };
-  all.forEach((task, place) => rows[ids.includes(task.id)].push(row(task, place, ids.includes(task.id))));
-  $("tasksMine").replaceChildren(...rows.true);
-  $("tasksOther").replaceChildren(...rows.false);
-  $("tasksMineBox").hidden = !rows.true.length;
-  $("tasksOtherBox").hidden = !rows.false.length;
-  $("tasksStop").hidden = rows.true.length < 2;
+  const mine = [], others = new Map();   // others：每台设备一份
+  all.forEach((task, place) => {
+    if (ids.includes(task.id)) mine.push(row(task, place, true));
+    else others.set(task.client, [...others.get(task.client) ?? [], [task, place]]);
+  });
+  $("tasksMine").replaceChildren(...mine);
+  $("tasksOther").replaceChildren(...[...others].flatMap(([client, list]) => group(client, list)));
+  $("tasksMineBox").hidden = !mine.length;
+  $("tasksOtherBox").hidden = !others.size;
+  $("tasksStop").hidden = mine.length < 2;
   $("tasksNone").hidden = all.length > 0;
 }
 

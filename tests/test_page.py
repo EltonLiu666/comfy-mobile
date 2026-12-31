@@ -209,6 +209,24 @@ def test_failed_cancel_keeps_the_task(busy_phone):
     assert busy_phone.page.locator("#tasksMine li button:enabled").count() == 4
 
 
+def test_many_tasks_from_another_device_are_folded(open_phone, server):
+    phone = open_phone()
+    server.add_other_phone_jobs(16)
+    phone.page.click("#go")
+    phone.page.wait_for_selector("text=前面还有 16 个")
+    phone.page.click("#tasksOpen")
+    phone.page.wait_for_selector("text=其他手机或浏览器，16 个任务")
+    row = phone.page.locator("#tasksOther", has_text="other · 16/16").locator("li li").last
+    assert row.is_hidden() and phone.page.locator("#tasksMine li").count() == 1
+    phone.page.click("#tasksOther summary")
+    row.locator("button").click()
+    phone.page.wait_for_selector("text=确定取消？")
+    assert row.is_visible(), "刷新列表后要保持展开"
+    row.locator("button").click()
+    phone.page.wait_for_selector("text=其他手机或浏览器，15 个任务")
+    assert len(server.stopped) == 1
+
+
 # ---------- 旧图和修复 ----------
 
 @pytest.fixture
