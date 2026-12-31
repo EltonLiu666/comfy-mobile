@@ -3,6 +3,7 @@
 需要的包装在 tests/.packages 里，不会动到 ComfyUI 自带的 Python。
 Windows 上直接用系统自带的 Edge，不用另外下载浏览器。
 """
+import importlib
 import os
 import subprocess
 import sys
@@ -21,6 +22,7 @@ def install():
         print("第一次运行，正在安装测试用的包……")
     subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                            "--target", PACKAGES, "-r", os.path.join(HERE, "requirements.txt")])
+    importlib.invalidate_caches()   # 刚装好的包，不刷新会找不到
 
 
 if __name__ == "__main__":
