@@ -12,7 +12,7 @@ import * as polish from "./polish.js";
 import * as roles from "./roles.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
-import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, people, previousBox, tidy, upgrade } from "./workflow.js";
+import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -21,6 +21,21 @@ const store = {
 };
 
 let p = { ...DEFAULTS, ...upgrade(store.get("params", {})) };
+// 默认负面词跟着“成人内容”走：开着去掉 nsfw。只动还是默认值的那份，用户改过的不碰。
+// 去掉过就记下来；关掉时只有记着、而且没被改过，才把 nsfw 加回去，免得把用户自己删掉 nsfw 的负面词改了
+function syncNegative(on) {
+  const now = tidy(p.negative), auto = store.get("negativeAuto", false);
+  if (on && now === defaultNegative(false)) {
+    p.negative = defaultNegative(true);
+    store.set("negativeAuto", true);
+  } else if (!on && auto && now === defaultNegative(true)) {
+    p.negative = defaultNegative(false);
+    store.set("negativeAuto", false);
+  } else if (auto && now !== defaultNegative(true)) {
+    store.set("negativeAuto", false);   // 用户改过了
+  }
+}
+syncNegative(features.on("nsfw"));
 let perLora = store.get("perLora", {});   // 每个角色各记一份角色词和强度
 let notes = {};
 let recent = [];                          // 电脑上最近的图片
@@ -375,7 +390,7 @@ function refreshStatus() {
 }
 
 // 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
-const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修" };
+const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
 function taskName(used, extra = "") {
   const who = people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used).join("、") : "出图";
   return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80) };
@@ -588,7 +603,7 @@ face.start({
     // 旧图的参数可能不全；底模换过名字就用现在的
     const used = { ...DEFAULTS, ...upgrade(shot.params) };
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
-    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.who === -1 ? [] : [people(used)[b.who].lora];
+    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.who === -1 || privateFix(b) ? [] : [people(used)[b.who].lora];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
     try {
@@ -648,6 +663,7 @@ features.start({
   defaults: DEFAULTS,
   changed(id, on, patch) {
     if (id === "known" && !on && p.source === "known") switchSource("lora");
+    if (id === "nsfw") syncNegative(on);
     if (id === "library" && !on && $("main").dataset.view === "lib") turnTo("form");
     p = { ...p, ...upgrade({ others: p.others, order: p.order, apart: p.apart, ...("lora2" in patch ? { others: undefined } : {}), ...patch }) };
     if (loaded) roles.check(p);   // 收起来之后，电脑上可能已经删了那个 LoRA
@@ -685,7 +701,7 @@ function addToScene(text) {
 library.start({ copy: copyText, paste: (text, b) => flash(b, addToScene(text) ? "已粘贴" : "已经有了") });
 // 角色词也给模型看，免得补出来的跟角色对不上；加只加到画面里
 polish.start({
-  input: () => ({ scene: p.scene, character: people(p).map((x) => x.character).filter(Boolean).join(", ") }),
+  input: () => ({ scene: p.scene, character: people(p).map((x) => x.character).filter(Boolean).join(", "), nsfw: features.on("nsfw") }),
   add: addToScene,
 });
 
@@ -1077,6 +1093,8 @@ $("reuse").onclick = () => {
   for (const x of p.others) x.edited = true;   // 照那张图的词来，别被 txt 盖掉
   const lost = roles.check(p);
   if (lost.length) notice(`找不到这些角色的 LoRA：${lost.join("、")}`);
+  // 旧图存的负面词如果还是默认值，NSFW 开关开着就同样去掉 nsfw
+  if (features.on("nsfw")) syncNegative(true);
   fill();
   checkLora();
   if (!setsOf(p.lora).some((x) => x.name === p.outfit)) p.outfit = defaultOutfit();

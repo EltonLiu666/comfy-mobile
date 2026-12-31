@@ -233,6 +233,13 @@
           <label><input type="radio" name="faceWhat" value="back">背景</label>
           <label class="all"><input type="radio" name="faceWhat" value="logic">逻辑重修</label>
         </div>
+        <!-- 私处，开了 NSFW 才有 -->
+        <div class="choices" id="facePrivate" role="radiogroup" aria-label="框里是哪个私处" hidden>
+          <label><input type="radio" name="faceWhat" value="penis">阴茎</label>
+          <label><input type="radio" name="faceWhat" value="pussy">阴部</label>
+          <label><input type="radio" name="faceWhat" value="nipples">乳头</label>
+          <label><input type="radio" name="faceWhat" value="union">结合处</label>
+        </div>
       </div>
       <!-- 用哪个角色的 LoRA 和角色词，“不选”就是都不用。按钮由 JS 填 -->
       <div class="choices" id="faceWho" role="radiogroup" aria-label="修谁" hidden></div>

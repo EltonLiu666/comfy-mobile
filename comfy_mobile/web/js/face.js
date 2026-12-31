@@ -1,9 +1,15 @@
 // 修复：局部精修是框住一块，放大重画再贴回原图；全局修复是整张重画一遍
+import { on } from "./features.js";
 import { names } from "./roles.js";
-import { fixArea, people, upgrade } from "./workflow.js";
+import { fixArea, people, PRIVATE, privateTier, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
-const chosen = (id) => $(id).querySelector(":checked").value;
+// 私处修复的选项单独放一排，和常规部位共用 faceWhat 这个名字
+const chosen = (id) => (id === "faceWhat" ? $("faceLocal") : $(id)).querySelector(":checked").value;
+const isPrivate = (kind) => Object.hasOwn(PRIVATE, kind);
+const privateNow = () => !whole() && isPrivate(chosen("faceWhat"));
+const group = () => privateNow() ? "private" : "normal";
+const privateLogic = () => logic() && on("nsfw") && Boolean(previous?.private);
 const whole = () => chosen("faceMode") === "whole";
 const logic = () => !whole() && chosen("faceWhat") === "logic";   // 只修上次的框和周围接不上的地方
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -11,13 +17,15 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const LEAST = 64;    // 框最小多少像素（原图）
 const NEAR = 26;     // 离角多近算按住了角（屏幕）
 const TAP = 8;       // 手指动得比这少就算点一下
-const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, hair: 0.4, body: 0.45, back: 0.4, logic: 0.32 };   // 点一下时框多大，占短边几成
+const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, hair: 0.4, body: 0.45, back: 0.4, logic: 0.32, penis: 0.18, pussy: 0.16, nipples: 0.14, union: 0.2 };   // 点一下时框多大，占短边几成
 
 let use = {};        // 外面给的 start(选项)，返回要显示的错误，成功返回空
 let shot = null;     // 正在修的那张，null 就是没在修
 let box = null;      // 框的位置 { x, y, w, h }，原图像素
 let manual = null;   // 手动选的角色，-1 是不选；null 是按框的位置自动认
 let previous = null; // 这张图上次修的框
+let privateManual = -1;   // 私处修复默认不选角色
+let powers = { normal: 1, private: 1 };   // 常规修复和私处修复各记各的档位
 let drag = null;     // 手指正在做什么
 
 const full = () => ({ W: $("big").naturalWidth, H: $("big").naturalHeight });
@@ -93,22 +101,30 @@ function autoWho() {
   if (!box || !apart) return 0;
   return order[Math.min(Math.floor((box.x + box.w / 2) / full().W * order.length), order.length - 1)];
 }
-const whoNow = () => (logic() ? -1 : asks() ? manual ?? autoWho() : autoWho());
+const whoNow = () => (logic() ? -1 : privateNow() ? (asks() ? privateManual : -1) : asks() ? manual ?? autoWho() : autoWho());
 
 // 送去修的选项
 function options() {
   const { W, H } = full();
   const all = { kind: whole() ? "whole" : chosen("faceWhat"), width: W, height: H, power: Number(chosen("facePower")) };
+  // NSFW 开关关着时，送去修的选项和原来一样
+  if (on("nsfw")) all.nsfw = true;
   if (whole()) return all;
+  if (privateLogic()) all.logicFrom = "private";
   return { ...all, ...Object.fromEntries(["x", "y", "w", "h"].map((k) => [k, Math.floor(box[k])])), who: whoNow() };
 }
 
 function hint() {
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
   if (!box) return logic() ? "修过的地方和周围接不上时用。框住上次修的地方" : "在图上点一下，或者按住拖一个框";
+  if (privateLogic()) return (box.found ? "已框住上次私处修复的地方。" : "") + "会重画周围较大的一块，让修好的地方和周围接得上。拖角改大小，拖中间移动";
   if (logic()) return `${box.found ? "已框住上次修的地方。" : ""}会重画框边缘的一圈，让里外接得上。拖角改大小，拖中间移动`;
   const o = options(), times = fixArea(o).k;
   const who = !asks() ? "" : o.who === -1 ? "，不用角色的 LoRA" : many() ? `，修的是 ${names(shot.params)[o.who]}` : "";
+  if (privateNow()) {
+    const tier = privateTier(o);
+    return tier.name + "：" + tier.about + "。强度 " + tier.denoise + "，不加载 LoRA。拖角改大小，拖中间移动";
+  }
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
 }
 
@@ -131,6 +147,10 @@ function draw() {
 
 // 切换局部、全局，或者换了部位
 function pick() {
+  // 开关关着时不留私处选项
+  if (!on("nsfw") && isPrivate(chosen("faceWhat"))) $("faceWhat").querySelector("input").checked = true;
+  $("facePrivate").hidden = !on("nsfw");
+  for (const input of $("facePower").querySelectorAll("input")) input.checked = Number(input.value) === powers[group()];
   $("faceLocal").hidden = whole();
   $("faceWho").hidden = !asks();
   $("facePower").hidden = logic();   // 强度是固定的
@@ -140,7 +160,9 @@ function pick() {
 export const active = () => Boolean(shot);
 
 // 选了逻辑重修，又还没框，就先框住上次修的地方
-function useBefore() { if (logic() && !box && previous) box = { ...previous, found: true }; }
+function useBefore() {
+  if (logic() && !box && previous) box = { x: previous.x, y: previous.y, w: previous.w, h: previous.h, found: true };
+}
 
 // 上次修的框要从图片里读，晚一点才知道
 export function found(target, before) {
@@ -153,6 +175,8 @@ export function found(target, before) {
 export function open(target) {
   shot = { ...target, params: upgrade(target.params) };
   box = drag = manual = previous = null;
+  privateManual = -1;
+  powers = { normal: 1, private: 1 };
   for (const id of ["faceMode", "faceWhat"]) $(id).querySelector("input").checked = true;
   $("faceWho").replaceChildren(...[...names(shot.params), "不选"].map((name, i, all) => {
     const label = document.createElement("label");
@@ -188,13 +212,14 @@ export function start(actions) {
   });
   stage.addEventListener("pointercancel", () => { drag = null; });
   $("faceMode").onchange = pick;
-  $("faceWhat").onchange = () => {
+  $("facePower").onchange = () => { powers[group()] = Number(chosen("facePower")); draw(); };
+  $("faceWhat").onchange = $("facePrivate").onchange = () => {
     if (box?.found && !logic()) box = null;   // 自动框上的，换别的部位就不算了
     useBefore();
     pick();
   };
   // 用 click：自动认出来的那个再点一次，也算手动选了
-  $("faceWho").onclick = (e) => { if (e.target.name === "faceWho") { manual = Number(e.target.value); draw(); } };
+  $("faceWho").onclick = (e) => { if (e.target.name === "faceWho") { if (privateNow()) privateManual = Number(e.target.value); else manual = Number(e.target.value); draw(); } };
   $("big").addEventListener("load", draw);
   addEventListener("resize", draw);
   $("faceCancel").onclick = close;

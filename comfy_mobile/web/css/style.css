@@ -266,6 +266,9 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .face #faceWhat label { min-height: 44px; }
 .face #faceWhat label:nth-child(3n + 1) { border-left: 0; }
 .face #faceWhat label:nth-child(n + 4) { border-top: 1px solid var(--line); }
+/* 私处修复：NSFW 开关打开时显示这一排 */
+.face #facePrivate { display: grid; grid-template-columns: repeat(4, 1fr); }
+.face #facePrivate label { min-height: 44px; }
 .face .actions { margin: 0 -4px; padding-inline: 0; }
 /* 盖在图片上接手指，长按不会弹出存图菜单 */
 .fix-stage { position: absolute; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
