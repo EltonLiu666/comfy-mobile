@@ -34,7 +34,8 @@ export async function loraBase(name) {
   } catch { return ""; }
 }
 export async function queueIds() {
-  const q = await json("/queue");
+  // 断线时请求可能一直挂着，给个时限，下次再问
+  const q = await json("/queue", { signal: AbortSignal.timeout?.(6000) });
   return [...q.queue_running, ...q.queue_pending].map((x) => x[1]);
 }
 // 队列里的全部任务，正在跑的在前面，后面按先后排好
@@ -84,20 +85,3 @@ export const imageUrl = (shot, small) =>
   `/view?type=output&subfolder=mobile&filename=${encodeURIComponent(shot.name)}&v=${version(shot)}${small ? "&preview=webp;80" : ""}`;
 
 export const thumbUrl = (shot) => `/m/api/thumb?name=${encodeURIComponent(shot.name)}&v=${version(shot)}`;
-
-// 断线自动重连，手机锁屏回来也能接上
-export function connect({ message, online }) {
-  let ws, timer;
-  const open = () => {
-    clearTimeout(timer);
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?clientId=${clientId}`);
-    ws.onopen = () => online(true);
-    ws.onclose = () => { online(false); timer = setTimeout(open, 2000); };
-    ws.onmessage = ({ data }) => {
-      if (typeof data === "string") message(JSON.parse(data));
-    };
-  };
-  open();
-  // 从后台回来时马上重连，不等那 2 秒
-  return () => { if (ws.readyState === WebSocket.CLOSED) open(); };
-}

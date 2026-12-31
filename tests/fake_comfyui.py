@@ -31,6 +31,10 @@ class FakeComfyUI:
         self.images = []        # 手机上“最近的图片”
         self.running, self.pending = [], []   # 每项是 (编号, 谁提交的)
         self.stopped = []       # 被停掉的编号
+        self.connections = 0    # 手机一共连过几次
+        self.refuse = False     # 连接都不理，像电脑关机
+        self.deaf = False       # 连接请求收下了，但一直不回应
+        self.old = False        # 扩展是旧版，没有“还在不在”的接口
         self._sockets, self._ids, self._extra = [], count(1), {}
         self._picture = png(832, 1216)
         self._loop = asyncio.new_event_loop()
@@ -50,6 +54,7 @@ class FakeComfyUI:
             return handler
         get("/ws", self._socket)
         get("/m/api/images", answer(lambda: self.images))
+        get("/m/api/alive", self._alive)
         get("/m/api/notes", answer(lambda: NOTES))
         get("/m/api/thumb", self._image)
         get("/view", self._image)
@@ -70,8 +75,9 @@ class FakeComfyUI:
         self.url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
 
     def close(self):
+        self.deaf = False
         async def stop():
-            for s in self._sockets:
+            for s in list(self._sockets):
                 await s.close()
             await self._runner.cleanup()
         self._call(stop())
@@ -80,14 +86,28 @@ class FakeComfyUI:
     # ---------- 接口 ----------
 
     async def _socket(self, request):
+        self.connections += 1
+        if self.refuse:
+            raise web.HTTPServiceUnavailable()
+        while self.deaf:
+            await asyncio.sleep(0.05)
         s = web.WebSocketResponse()
         await s.prepare(request)
         self._sockets.append(s)
         await self._status()
         async for _ in s:
             pass
-        self._sockets.remove(s)
+        if s in self._sockets:
+            self._sockets.remove(s)
         return s
+
+    async def _alive(self, request):
+        if self.old:
+            raise web.HTTPNotFound()
+        if self.refuse:
+            request.transport.close()   # 像断网一样，什么都不回
+        await self._send("mobile_alive", {})
+        return web.json_response({"ok": True})
 
     async def _image(self, request):
         return web.Response(body=self._picture, content_type="image/png")
@@ -134,7 +154,7 @@ class FakeComfyUI:
         (self.pending if self.running else self.running).append((i, who))
 
     async def _send(self, kind, data):
-        for s in self._sockets:
+        for s in list(self._sockets):
             await s.send_json({"type": kind, "data": data})
 
     async def _status(self):
@@ -157,6 +177,17 @@ class FakeComfyUI:
             await self._status()
             return i
         return self._call(add())
+
+    def forget_phone(self):
+        """连接还开着，但电脑已经忘了它，不再发消息。真的 ComfyUI 清理旧连接时会这样。"""
+        self._loop.call_soon_threadsafe(self._sockets.clear)
+
+    def cut(self):
+        """断开所有连接。"""
+        async def close():
+            for s in list(self._sockets):
+                await s.close()
+        self._call(close())
 
     def finish_all(self):
         async def finish():

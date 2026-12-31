@@ -4,6 +4,7 @@ import * as offline from "./offline.js";
 import * as push from "./push.js";
 import * as lock from "./lock.js";
 import * as characters from "./characters.js";
+import { connect } from "./connection.js";
 import * as face from "./face.js";
 import * as features from "./features.js";
 import * as library from "./library.js";
@@ -364,6 +365,8 @@ function refreshStatus() {
   else if (remaining) text = `电脑上还有 ${remaining} 个别处提交的任务`;
   $("status").textContent = text;
   $("job").hidden = !text;
+  $("tasksOpen").hidden = !online;
+  $("reconnect").hidden = online || !tried || Boolean(restarting);
   $("track").hidden = !busy;
   $("track").firstElementChild.style.width = `${part * 100}%`;
   $("track").setAttribute("aria-valuenow", String(Math.round(part * 100)));
@@ -1058,7 +1061,7 @@ $("reuse").onclick = () => {
 };
 const choicesHas = (id, v) => [...$(id).options].some((o) => o.value === v);
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { wake(); catchUp(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) catchUp(); });
 setInterval(catchUp, 5000);
 
 /* ---------- 启动 ---------- */
@@ -1102,7 +1105,9 @@ if (offline.enabled()) {
   recent = store.get("recentShots", []).filter((s) => !hidden.has(shotKey(s)));
   draw(true);
 }
-const wake = api.connect({
+const reconnect = connect({
+  url: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?clientId=${api.clientId}`,
+  askUrl: () => `/m/api/alive?client=${api.clientId}`,
   message: onMessage,
   online(on) {
     restartStep(on);
@@ -1114,3 +1119,4 @@ const wake = api.connect({
     if (on) { catchUp(); if (!restarting) update.connected(); }
   },
 });
+$("reconnect").onclick = () => { $("status").textContent = "正在重新连接"; reconnect(); };

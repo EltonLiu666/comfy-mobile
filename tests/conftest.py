@@ -92,6 +92,10 @@ class Phone:
             self.page.wait_for_timeout(50)
         raise AssertionError("等太久了")
 
+    def come_back(self):
+        """锁屏之后重新打开。"""
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
     def drag(self, selector, dx):
         box = self.page.locator(selector).bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
