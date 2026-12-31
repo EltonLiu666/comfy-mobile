@@ -31,7 +31,7 @@ class FakeComfyUI:
         self.images = []        # 手机上“最近的图片”
         self.running, self.pending = [], []   # 每项是 (编号, 谁提交的)
         self.stopped = []       # 被停掉的编号
-        self._sockets, self._ids = [], count(1)
+        self._sockets, self._ids, self._extra = [], count(1), {}
         self._picture = png(832, 1216)
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
@@ -55,8 +55,9 @@ class FakeComfyUI:
         get("/view", self._image)
         get("/object_info/{node}", self._options)
         get("/view_metadata/loras", answer(lambda: {}))
-        get("/queue", answer(lambda: {"queue_running": [[0, i, {}, {"client_id": w}] for i, w in self.running],
-                                       "queue_pending": [[0, i, {}, {"client_id": w}] for i, w in self.pending]}))
+        get("/queue", answer(lambda: {"queue_running": [self._entry(i, w) for i, w in self.running],
+                                       # 真的 ComfyUI 也不保证顺序，要靠编号排
+                                           "queue_pending": [self._entry(i, w) for i, w in reversed(self.pending)]}))
         get("/history/{id}", answer(lambda: {}))
         post("/prompt", self._submit)
         post("/queue", self._delete)
@@ -100,6 +101,7 @@ class FakeComfyUI:
         body = await request.json()
         self.prompts.append(body)
         i = f"job{next(self._ids)}"
+        self._extra[i] = body["extra_data"]
         self._add(i, body["client_id"])
         await self._status()
         return web.json_response({"prompt_id": i})
@@ -124,6 +126,9 @@ class FakeComfyUI:
         return web.Response()
 
     # ---------- 队列 ----------
+
+    def _entry(self, i, who):
+        return [int(i.strip("abcdefghijklmnopqrstuvwxyz")), i, {}, {"client_id": who, "create_time": 1798700000000, **self._extra.get(i, {})}]
 
     def _add(self, i, who):
         (self.pending if self.running else self.running).append((i, who))

@@ -134,6 +134,81 @@ def test_stop_interrupts_the_running_phone_job(open_phone, server):
     assert [i for i, _ in server.running] == [desktop]
 
 
+# ---------- 任务列表 ----------
+
+@pytest.fixture
+def busy_phone(open_phone, server):
+    """电脑的任务在跑，手机的 4 张排在后面，最后还有一个电脑的。任务列表已经打开。"""
+    phone = open_phone(params={"count": 4})
+    phone.page.select_option("#lora", ALPHA)
+    phone.page.fill("#scene", "smile, beach")
+    phone.desktop = [server.add_desktop_job()]
+    phone.page.click("#go")
+    phone.wait(lambda: len(server.pending) == 4)
+    phone.page.wait_for_selector("#go:enabled")
+    phone.desktop.append(server.add_desktop_job())
+    phone.page.click("#tasksOpen")
+    phone.page.wait_for_selector("#tasksOther li:nth-child(2)")
+    return phone
+
+
+def left(server):
+    return [i for i, _ in server.running + server.pending]
+
+
+def test_list_separates_this_phone_from_other_devices(busy_phone):
+    mine = busy_phone.page.locator("#tasksMine li").all_inner_texts()
+    assert len(mine) == 4 and "1/4" in mine[0] and "4/4" in mine[3]
+    assert "alpha" in mine[0] and "smile, beach" in mine[0] and "前面还有 1 个" in mine[0]
+    other = busy_phone.page.locator("#tasksOther li").all_inner_texts()
+    assert "电脑上的 ComfyUI" in other[0] and "正在运行" in other[0] and "前面还有 5 个" in other[1]
+
+
+def test_cancel_one_of_my_tasks(busy_phone, server):
+    page = busy_phone.page
+    page.locator("#tasksMine li").nth(1).locator("button").click()
+    page.wait_for_function("document.querySelectorAll('#tasksMine li').length === 3")
+    assert "2/4" not in page.inner_text("#tasksMine") and len(server.stopped) == 1
+    assert "共 3 张" in page.inner_text("#status")
+
+
+def test_cancel_all_of_mine_leaves_the_others(busy_phone, server):
+    busy_phone.page.click("#tasksStop")
+    busy_phone.page.wait_for_selector("#tasksMineBox", state="hidden")
+    assert left(server) == busy_phone.desktop
+
+
+def test_cancelling_other_devices_needs_two_taps(busy_phone, server):
+    button = busy_phone.page.locator("#tasksOther li").first.locator("button")
+    button.click()
+    busy_phone.page.wait_for_selector("text=确定取消？")
+    assert not server.stopped, "点一次不能真的取消"
+    button.click()
+    busy_phone.wait(lambda: server.stopped == busy_phone.desktop[:1])
+    busy_phone.page.wait_for_function("document.querySelector('#tasksMine .state').textContent === '准备中'")
+    assert len(left(server)) == 5
+
+
+def test_cancelling_the_running_one_does_not_count_as_finished(open_phone, server):
+    phone = open_phone(params={"count": 2})
+    phone.page.click("#go")
+    phone.wait(lambda: server.pending)
+    phone.page.wait_for_selector("#go:enabled")
+    phone.page.click("#tasksOpen")
+    phone.page.locator("#tasksMine li button").first.click()
+    phone.page.wait_for_function("document.querySelectorAll('#tasksMine li').length === 1")
+    phone.page.wait_for_timeout(200)
+    assert "第 1 张，共 1 张" in phone.page.inner_text("#status")
+
+
+def test_failed_cancel_keeps_the_task(busy_phone):
+    busy_phone.page.route("**/queue", lambda r: r.fulfill(status=500) if r.request.method == "POST" else r.fallback())
+    busy_phone.page.locator("#tasksMine li button").first.click()
+    busy_phone.page.wait_for_selector("text=没取消成")
+    assert busy_phone.page.locator("#tasksMine li").count() == 4
+    assert busy_phone.page.locator("#tasksMine li button:enabled").count() == 4
+
+
 # ---------- 旧图和修复 ----------
 
 @pytest.fixture

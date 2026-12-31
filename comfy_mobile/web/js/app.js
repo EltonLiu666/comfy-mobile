@@ -9,6 +9,7 @@ import * as features from "./features.js";
 import * as library from "./library.js";
 import * as polish from "./polish.js";
 import * as roles from "./roles.js";
+import * as tasks from "./tasks.js";
 import * as update from "./update.js";
 import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, people, tidy, upgrade } from "./workflow.js";
 
@@ -351,7 +352,7 @@ function explain(e) {
 
 const twoPass = {};   // 每个任务自己是不是放大重绘，免得中途拨开关把进度算错
 let part = 0;     // 这一张出到哪了，0 到 1
-function progress(fraction) { part = fraction; refreshStatus(); }
+function progress(fraction) { part = fraction; refreshStatus(); tasks.progress(); }
 
 function refreshStatus() {
   store.set("jobs", { jobs, total, done });
@@ -368,6 +369,27 @@ function refreshStatus() {
   $("track").setAttribute("aria-valuenow", String(Math.round(part * 100)));
 }
 
+// 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
+const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景" };
+function taskName(used, extra = "") {
+  const who = people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used).join("、") : "出图";
+  return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80) };
+}
+
+// 取消这台手机的任务。先从账上划掉，不然电脑回的“已中断”会被当成出完一张
+async function cancelMine(ids) {
+  const before = { jobs, total, part };
+  jobs = jobs.filter((id) => !ids.includes(id));
+  total -= before.jobs.length - jobs.length;
+  if (ids.includes(before.jobs[0])) part = 0;
+  try { await api.cancel(ids); } catch (e) {
+    jobs = [...before.jobs.filter((id) => ids.includes(id)), ...jobs];
+    ({ total, part } = before);
+    throw e;
+  } finally { refreshStatus(); }
+  loadShots(false).catch(() => {});   // 可能刚好在取消前出完了
+}
+
 async function go() {
   notice();
   $("go").disabled = true;
@@ -382,7 +404,7 @@ async function go() {
     for (let i = 0; i < planned && mine === round; i++) {
       const seed = p.lock ? p.seed + i : newSeed();
       const used = { ...p, seed };
-      const id = await api.submit(buildWorkflow(used, seed), used);
+      const id = await api.submit(buildWorkflow(used, seed), used, taskName(used, planned > 1 ? `${i + 1}/${planned}` : ""));
       if (mine !== round) { await api.cancel([id]); break; }
       twoPass[id] = used.hires;
       jobs.push(id);
@@ -427,6 +449,7 @@ async function catchUp() {
 function onMessage({ type, data }) {
   if (type === "status") {
     remaining = data.status?.exec_info?.queue_remaining ?? remaining;
+    tasks.draw();
     return refreshStatus();
   }
   const mine = jobs.includes(data?.prompt_id);
@@ -483,16 +506,24 @@ $("go").onclick = go;
 $("stop").onclick = async () => {
   $("stop").disabled = true;
   round++;   // 还没提交完的那几张也不再提交
-  const mine = [...jobs];
   try {
-    await api.cancel(mine);
-    jobs = jobs.filter((id) => !mine.includes(id));
+    await cancelMine([...jobs]);
     notice();
   } catch { notice("没停成，电脑没有回应。再点一次“终止任务”。"); }
   $("stop").disabled = false;
   refreshStatus();
   loadShots(true).catch(() => {});
 };
+tasks.start({
+  queue: api.queue,
+  mine: () => jobs,
+  progress: () => part,
+  cancelMine(ids) {
+    if (ids.length === jobs.length) round++;   // 全部取消时，还没提交完的也不再提交
+    return cancelMine(ids);
+  },
+  cancelOther: (id) => api.cancel([id]),
+});
 // 每个按钮只管自己那一格，角色词不动；清空或粘贴之后再点一下能撤销
 function clearLabel(k) {
   document.querySelector(`[data-clear="${k}"]`).textContent = k in undo ? "撤销" : "清空";
@@ -551,7 +582,7 @@ face.start({
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
     try {
-      const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params);
+      const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params, taskName(used, ["修复", REPAIR[b.kind]].filter(Boolean).join(" ")));
       if (!jobs.length) total = done = 0;
       twoPass[id] = false;
       jobs.push(id);

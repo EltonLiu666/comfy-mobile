@@ -37,14 +37,22 @@ export async function queueIds() {
   const q = await json("/queue");
   return [...q.queue_running, ...q.queue_pending].map((x) => x[1]);
 }
-export async function submit(prompt, params) {
+// 队列里的全部任务，正在跑的在前面，后面按先后排好
+export async function queue() {
+  const q = await json("/queue", { cache: "no-store" });
+  const inOrder = [...q.queue_pending].sort((a, b) => a[0] - b[0]);
+  return [...q.queue_running, ...inOrder].map(([, id, , extra]) =>
+    ({ id, client: extra?.client_id ?? "", time: extra?.create_time, ...extra?.mobile_task }));
+}
+// task 是任务列表里显示的 { title, detail }，不会写进图片
+export async function submit(prompt, params, task) {
   const r = await json("/prompt", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: "none", extra_pnginfo: { mobile: params } } }),
+    body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: "none", mobile_task: task, extra_pnginfo: { mobile: params } } }),
   });
   return r.prompt_id;
 }
-// 只停这几个任务，电脑网页或别的手机提交的不碰
+// 只停这几个任务，别的不碰
 export async function cancel(ids) {
   const must = (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); };
   must(await post("/queue", { delete: ids }));   // 先删还在排队的

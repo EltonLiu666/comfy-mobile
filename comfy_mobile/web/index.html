@@ -195,7 +195,7 @@
   <!-- 一直固定在屏幕最下面 -->
   <footer class="bar">
     <div class="job" id="job" hidden>
-      <p id="status" role="status"></p>
+      <div class="now"><p id="status" role="status"></p><button type="button" id="tasksOpen">任务列表</button></div>
       <div class="track" id="track" role="progressbar" aria-label="出图进度" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     </div>
     <button id="stop" class="stop" type="button" hidden>终止任务</button>
@@ -365,6 +365,24 @@
     <button type="button" id="erasePhone">只从手机移走</button>
     <button type="button" id="eraseBoth" class="danger">电脑上也删</button>
     <button type="button" id="eraseCancel">取消</button>
+  </dialog>
+
+  <!-- ==================== 弹窗：任务列表（js/tasks.js） ==================== -->
+  <dialog id="tasks" class="sheet tasks" tabindex="-1" aria-labelledby="tasksName">
+    <b id="tasksName">任务列表</b>
+    <!-- 两组里的每一条都由 JS 填 -->
+    <div id="tasksMineBox" hidden>
+      <h2>这台手机</h2>
+      <ol id="tasksMine"></ol>
+      <button type="button" class="danger" id="tasksStop" hidden>取消这台手机的全部任务</button>
+    </div>
+    <div id="tasksOtherBox" hidden>
+      <h2>其他设备</h2>
+      <ol id="tasksOther"></ol>
+    </div>
+    <p class="hint" id="tasksNone" hidden>没有任务。</p>
+    <p class="hint" id="tasksText" role="status"></p>
+    <button type="button" id="tasksClose">关闭</button>
   </dialog>
 
   <!-- ==================== 弹窗：更新公告（js/update.js） ==================== -->
