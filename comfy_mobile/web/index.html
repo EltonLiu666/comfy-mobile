@@ -1,4 +1,18 @@
 <!DOCTYPE html>
+<!--
+  「出图」的页面，只放结构。颜色和排版在 css/style.css，点了之后做什么在 js/ 里。
+
+  看懂这个文件只要记住四件事：
+  1. id="xxx"            JS 靠它找到这个东西，比如 $("go") 就是“出图”按钮。改名要连 JS、CSS 一起改。
+  2. class="xxx"         只管长相，去 css/style.css 里搜 .xxx。
+  3. data-needs="xxx"    对应的功能在“设置”里关掉时就不显示。名字和说明在 js/features.js。
+  4. hidden              先藏着，用到时 JS 再放出来。
+
+  看着是空的标签（比如缩略图那一排、角色卡片）不是没写完，内容是 JS 填进去的。
+  只想改文字，直接改标签中间的中文就行，改完在“设置”里点“刷新页面”。
+
+  从上到下：导航栏 → 图片页 → 提示词页 → 提示词库页 → 底部出图按钮 → 各种弹窗
+-->
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -6,10 +20,14 @@
   <meta name="theme-color" content="#e6ebf5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b2140" media="(prefers-color-scheme: dark)">
   <title>出图</title>
+  <!-- 要抢在页面画出来之前运行，免得解锁前闪一下内容 -->
   <script src="js/lock-first.js"></script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+
+  <!-- ==================== 顶部导航栏 ==================== -->
+  <!-- data-view 是切到哪一页：form 提示词，lib 提示词库，shots 图片 -->
   <nav class="nav" id="nav" aria-label="切换页面">
     <button type="button" data-view="form">提示词</button>
     <button type="button" data-view="lib" data-needs="library">提示词库</button>
@@ -17,85 +35,110 @@
     <button type="button" class="hide" data-hide data-needs="cover">隐藏</button>
     <button type="button" class="gear" id="settingsOpen" aria-label="设置"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button>
   </nav>
+
+  <!-- ==================== 三个页面 ==================== -->
+  <!-- 三页都在 main 里，同一时间只显示一页，由 main 的 data-view 决定 -->
   <main id="main" data-view="form">
+    <!-- 红边提示条，出错或提醒时才出现 -->
     <p class="notice" id="notice" role="alert" hidden></p>
+
+    <!-- ===== 第一页：图片（app.js 的“图片”那段）===== -->
+    <!-- 中间的大图，点一下放大 -->
     <section class="stage" aria-label="当前图片">
       <button class="frame" id="frame" type="button" disabled aria-label="放大查看">
         <img id="shot" alt="" hidden>
         <span class="empty" id="empty">在“提示词”里写好内容，点“出图”</span>
       </button>
     </section>
+    <!-- “最近 / 收藏”切换 -->
     <div class="tabs" id="tabs" role="group" aria-label="看哪些图" hidden>
       <button type="button" data-tab="recent">最近</button>
       <button type="button" data-tab="favs" id="favTab"></button>
     </div>
+    <!-- 底下一排缩略图 -->
     <div class="roll">
       <div class="strip" id="strip" aria-label="最近的图片"></div>
       <button type="button" class="manage" id="manage" data-needs="batch" hidden>批量管理</button>
     </div>
 
-
+    <!-- ===== 第二页：提示词。从上到下就是手机上看到的顺序 ===== -->
     <section class="form">
+      <!-- 画面（正面提示词）。data-copy、data-paste、data-clear 写的是要操作哪个输入框 -->
       <div class="field">
-        <div class="head"><label class="name" for="scene">画面</label><button type="button" id="polish" data-needs="polish">润色</button><button type="button" data-needs="tools" data-copy="scene">复制</button><button type="button" data-needs="tools" data-paste="scene">粘贴</button><button type="button" data-needs="tools" data-clear="scene">清空</button></div>
+        <div class="head">
+          <label class="name" for="scene">画面</label>
+          <button type="button" id="polish" data-needs="polish">润色</button>
+          <button type="button" data-needs="tools" data-copy="scene">复制</button>
+          <button type="button" data-needs="tools" data-paste="scene">粘贴</button>
+          <button type="button" data-needs="tools" data-clear="scene">清空</button>
+        </div>
         <textarea id="scene" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="姿势、表情、场景，用英文逗号隔开"></textarea>
       </div>
 
+      <!-- 不想出现的内容（负面提示词） -->
       <div class="field">
-        <div class="head"><label class="name" for="negative">不想出现的内容</label><button type="button" data-needs="tools" data-copy="negative">复制</button><button type="button" data-needs="tools" data-paste="negative">粘贴</button><button type="button" data-needs="tools" data-clear="negative">清空</button></div>
+        <div class="head">
+          <label class="name" for="negative">不想出现的内容</label>
+          <button type="button" data-needs="tools" data-copy="negative">复制</button>
+          <button type="button" data-needs="tools" data-paste="negative">粘贴</button>
+          <button type="button" data-needs="tools" data-clear="negative">清空</button>
+        </div>
         <textarea id="negative" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="负面提示词，用英文逗号隔开"></textarea>
       </div>
 
+      <!-- 角色 1 -->
       <div class="field">
         <span class="name" id="sourceName">角色</span>
+        <!-- 角色从哪来：LoRA，或者底模自带的 -->
         <div class="choices" id="source" data-needs="known" role="radiogroup" aria-labelledby="sourceName">
           <label><input type="radio" name="source" value="lora">LoRA</label>
           <label><input type="radio" name="source" value="known">内置角色</label>
         </div>
+        <!-- 选了 LoRA：下拉框、服装按钮，都由 JS 按电脑上的文件和 txt 填 -->
         <div class="picker" id="loraPicker">
           <select id="lora" aria-label="选择 LoRA"></select>
           <p class="hint warn" id="loraWarn" hidden></p>
           <div class="choices outfits" id="outfit" role="radiogroup" aria-label="服装" hidden></div>
         </div>
+        <!-- 选了内置角色：搜索框和结果（characters.js） -->
         <div class="picker" id="knownPicker" hidden>
           <input id="find" type="search" enterkeyhint="search" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="输入角色名或作品名" aria-label="搜索角色" aria-controls="found">
           <div class="found" id="found" hidden></div>
           <p class="hint" id="picked"></p>
         </div>
+        <!-- LoRA 强度 -->
         <div class="slider" id="strengthRow">
           <label for="strength">强度</label>
           <input id="strength" type="range" min="0" max="1.2" step="0.05">
           <output id="strengthOut" for="strength"></output>
         </div>
+        <!-- 角色词，换 LoRA 或服装时按 txt 自动填 -->
         <label class="sub" for="character">角色词<span class="hint" id="charHint"></span></label>
         <textarea id="character" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="触发词、发色、瞳色、衣服"></textarea>
         <p class="hint" id="charAvoid" hidden></p>
         <button type="button" class="link" id="charReset" hidden>改过了，恢复成 txt 里写的</button>
       </div>
 
+      <!-- 角色 2 起，都由 js/roles.js 生成 -->
       <div class="field" data-needs="pair">
-        <label class="name" for="lora2">第二个人</label>
-        <select id="lora2"></select>
-        <div id="second" hidden>
-          <div class="choices outfits" id="outfit2" role="radiogroup" aria-label="第二个人的服装" hidden></div>
-          <div class="slider">
-            <label for="strength2">强度</label>
-            <input id="strength2" type="range" min="0" max="1.2" step="0.05">
-            <output id="strength2Out" for="strength2"></output>
-          </div>
-          <label class="sub" for="character2">第二个人的角色词</label>
-          <textarea id="character2" rows="3" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-          <span class="sub" id="side2Name">第二个人站哪边</span>
-          <div class="choices" id="side2" role="radiogroup" aria-labelledby="side2Name">
-            <label><input type="radio" name="side2" value="left">左边</label>
-            <label><input type="radio" name="side2" value="right">右边</label>
-            <label><input type="radio" name="side2" value="none">不分</label>
-          </div>
-          <p class="hint" id="side2Text"></p>
-          <p class="hint">两人的强度都放 0.6 到 0.7，用横图。人数会自动算好，动作写在“画面”里。</p>
+        <!-- 每个角色一张卡片，放在这里 -->
+        <div id="roles"></div>
+        <button type="button" class="free" id="roleAdd">添加角色</button>
+        <p class="hint warn" id="roleWarn" hidden></p>
+        <!-- 站位，有 2 个以上角色才出现 -->
+        <div id="rolePlace" hidden>
+          <label class="switch">
+            <span><b>按站位分开画</b><small>每个角色只画在自己的位置，特征不容易混淆。角色贴得很近时可以关闭</small></span>
+            <input type="checkbox" id="apart">
+          </label>
+          <!-- 可以左右拖的小方块 -->
+          <div class="order" id="order" role="group" aria-label="从左到右的站位"></div>
+          <p class="hint" id="orderHint">左右拖动，调整从左到右的站位</p>
         </div>
+        <p class="hint" id="roleTip" hidden></p>
       </div>
 
+      <!-- 画幅。value 是宽x高 -->
       <fieldset class="field" data-needs="size">
         <legend class="name">画幅</legend>
         <div class="choices" id="size">
@@ -105,6 +148,7 @@
         </div>
       </fieldset>
 
+      <!-- 一次出几张 -->
       <fieldset class="field" data-needs="count">
         <legend class="name">出图数量</legend>
         <div class="choices" id="count">
@@ -115,6 +159,7 @@
         </div>
       </fieldset>
 
+      <!-- 两个开关：高清重绘、锁定种子 -->
       <label class="switch" data-needs="hires">
         <span><b>高清重绘</b><small>放大画面并补充细节，生成时间更长</small></span>
         <input type="checkbox" id="hires">
@@ -124,6 +169,7 @@
         <input type="checkbox" id="lock">
       </label>
 
+      <!-- 高级参数，点开才显示 -->
       <details class="more" data-needs="params">
         <summary>高级参数</summary>
         <label class="field"><span class="name">底模</span><select id="ckpt"></select></label>
@@ -136,6 +182,7 @@
       <button type="button" class="link" id="moreFeatures" hidden>在“设置”中开启更多功能</button>
     </section>
 
+    <!-- ===== 第三页：提示词库（js/library.js）===== -->
     <section class="lib" aria-label="提示词库">
       <p class="hint" id="noEntries" hidden>还没有内容。点“添加”，把常用的提示词存进来。</p>
       <ol class="entries" id="entries"></ol>
@@ -144,44 +191,63 @@
     </section>
   </main>
 
+  <!-- ==================== 底部：进度条和出图按钮 ==================== -->
+  <!-- 一直固定在屏幕最下面 -->
   <footer class="bar">
     <div class="job" id="job" hidden>
-      <p id="status" role="status"></p>
+      <div class="now"><p id="status" role="status"></p><button type="button" id="tasksOpen">任务列表</button><button type="button" id="reconnect" hidden>立即重连</button></div>
       <div class="track" id="track" role="progressbar" aria-label="出图进度" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     </div>
     <button id="stop" class="stop" type="button" hidden>终止任务</button>
     <button id="go" class="go" type="button">出图</button>
   </footer>
 
+  <!-- ==================== 弹窗：大图和修复 ==================== -->
+  <!-- dialog 平时看不见，JS 调用 showModal() 才弹出来。下面每个弹窗都一样 -->
   <dialog id="viewer" class="viewer" tabindex="-1" aria-label="大图">
-    <header><button type="button" id="close">关闭</button><button type="button" data-hide data-needs="cover">隐藏</button><button type="button" id="fav" aria-pressed="false" hidden>收藏</button></header>
+    <header>
+      <button type="button" id="close">关闭</button>
+      <button type="button" data-hide data-needs="cover">隐藏</button>
+      <button type="button" id="fav" aria-pressed="false" hidden>收藏</button>
+    </header>
     <img id="big" alt="放大的图片">
     <p class="tip" id="tip" role="status" hidden></p>
+    <!-- 修复时盖在图上的一层：可以拖的框，四个 i 是四个角 -->
     <div class="fix-stage" id="faceStage" hidden><div class="face-box" id="faceBox" hidden><i></i><i></i><i></i><i></i></div></div>
+    <!-- 修复面板（js/face.js）。点了“修复”才出现，这时下面那排按钮会收起来 -->
     <div class="face" id="facePanel" hidden>
       <div class="choices" id="faceMode" role="radiogroup" aria-label="怎么修">
         <label><input type="radio" name="faceMode" value="local" checked>局部精修</label>
         <label><input type="radio" name="faceMode" value="whole">全局修复</label>
       </div>
+      <!-- 说明文字，旁边的小窗放大显示框住的地方 -->
       <div class="face-info"><p class="hint" id="faceText" role="status"></p><canvas id="facePeek" width="216" height="216" aria-hidden="true" hidden></canvas></div>
       <div id="faceLocal">
+        <!-- 框里是什么。加部位的话，workflow.js 里也要写上对应的词 -->
         <div class="choices" id="faceWhat" role="radiogroup" aria-label="框里是什么">
           <label><input type="radio" name="faceWhat" value="face" checked>脸、眼睛</label>
-          <label><input type="radio" name="faceWhat" value="hand">手</label>
-          <label><input type="radio" name="faceWhat" value="other">别的</label>
+          <label><input type="radio" name="faceWhat" value="hair">头发</label>
+          <label><input type="radio" name="faceWhat" value="hand">手、手臂</label>
+          <label><input type="radio" name="faceWhat" value="body">身体、衣服</label>
+          <label><input type="radio" name="faceWhat" value="leg">腿、脚</label>
+          <label><input type="radio" name="faceWhat" value="back">背景</label>
+          <label class="all"><input type="radio" name="faceWhat" value="logic">逻辑重修</label>
         </div>
       </div>
-      <div class="choices" id="faceWho" role="radiogroup" aria-label="修谁" hidden>
-        <label><input type="radio" name="faceWho" value="1" checked><span></span></label>
-        <label><input type="radio" name="faceWho" value="2"><span></span></label>
-      </div>
+      <!-- 用哪个角色的 LoRA 和角色词，“不选”就是都不用。按钮由 JS 填 -->
+      <div class="choices" id="faceWho" role="radiogroup" aria-label="修谁" hidden></div>
+      <!-- 重画多少 -->
       <div class="choices" id="facePower" role="radiogroup" aria-label="重画多少">
         <label><input type="radio" name="facePower" value="0">轻修</label>
         <label><input type="radio" name="facePower" value="1" checked>标准</label>
         <label><input type="radio" name="facePower" value="2">重画</label>
       </div>
-      <div class="actions"><button type="button" id="faceCancel">取消</button><button type="button" id="faceFixGo" class="main" disabled>开始修</button></div>
+      <div class="actions">
+        <button type="button" id="faceCancel">取消</button>
+        <button type="button" id="faceFixGo" class="main" disabled>开始修</button>
+      </div>
     </div>
+    <!-- 看大图时底下的按钮 -->
     <div class="actions" id="viewActions">
       <button type="button" id="face" data-needs="fix">修复</button>
       <button type="button" id="reuse" data-needs="reuse">复用参数</button>
@@ -190,8 +256,13 @@
     </div>
   </dialog>
 
+  <!-- ==================== 弹窗：批量管理 ==================== -->
   <dialog id="batch" class="batch" tabindex="-1" aria-labelledby="picks">
-    <header><b id="picks" role="status"></b><button type="button" data-hide data-needs="cover">隐藏</button><button type="button" id="all">全选</button></header>
+    <header>
+      <b id="picks" role="status"></b>
+      <button type="button" data-hide data-needs="cover">隐藏</button>
+      <button type="button" id="all">全选</button>
+    </header>
     <div class="scroll" id="gridScroll"><div class="grid" id="grid"></div></div>
     <div class="actions">
       <button type="button" id="batchClose">关闭</button>
@@ -201,8 +272,13 @@
     </div>
   </dialog>
 
+  <!-- ==================== 弹窗：添加、修改提示词库的一条 ==================== -->
   <dialog id="editor" class="editor" tabindex="-1" aria-labelledby="editorName">
-    <header><button type="button" id="entryCancel">取消</button><b id="editorName"></b><button type="button" id="entrySave">保存</button></header>
+    <header>
+      <button type="button" id="entryCancel">取消</button>
+      <b id="editorName"></b>
+      <button type="button" id="entrySave">保存</button>
+    </header>
     <div class="scroll">
       <p class="tip" id="entryTip" role="alert" hidden></p>
       <label class="field"><span class="name">标题</span><input id="entryTitle" type="text" autocomplete="off" placeholder="比如 黑色西装"></label>
@@ -211,8 +287,13 @@
     </div>
   </dialog>
 
+  <!-- ==================== 弹窗：设置 ==================== -->
   <dialog id="settings" class="editor settings" tabindex="-1" aria-labelledby="settingsName">
-    <header><span></span><b id="settingsName">设置</b><button type="button" id="settingsClose">完成</button></header>
+    <header>
+      <span></span>
+      <b id="settingsName">设置</b>
+      <button type="button" id="settingsClose">完成</button>
+    </header>
     <div class="scroll">
       <h2>功能管理</h2>
       <p class="hint">按需开启。关闭的功能不参与出图，重新开启后会恢复原来的设置。</p>
@@ -220,17 +301,22 @@
         <button type="button" class="free" id="featuresAll">全部开启</button>
         <button type="button" class="free" id="featuresNone">精简模式</button>
       </div>
+      <!-- 功能开关的列表，由 js/features.js 生成。想加功能去那边添一行 -->
       <div id="features"></div>
+      <!-- 这一块要用 https 打开才有，http 下整块隐藏 -->
       <div id="secureOnly">
       <h2>隐私与通知</h2>
+      <!-- js/offline.js -->
       <label class="switch">
         <span><b>离线相册</b><small id="offlineText"></small></span>
         <input type="checkbox" id="offline">
       </label>
+      <!-- js/push.js -->
       <label class="switch">
         <span><b>完成通知</b><small id="pushHint"></small></span>
         <input type="checkbox" id="push">
       </label>
+      <!-- js/lock.js -->
       <label class="switch">
         <span><b>应用锁</b><small id="lockHint"></small></span>
         <input type="checkbox" id="lockOn">
@@ -239,6 +325,7 @@
         <select id="lockWait"><option value="0">立即</option><option value="30000">30 秒后</option><option value="300000">5 分钟后</option></select>
       </label>
       </div>
+      <!-- 控制电脑上的 ComfyUI -->
       <h2>电脑</h2>
       <button type="button" class="free" id="free">释放显存</button>
       <p class="hint" id="freeText">玩游戏前使用，把显存让给其他程序。下次出图需重新加载模型，首张较慢。</p>
@@ -247,7 +334,9 @@
         <button type="button" class="free" id="restart">重启 ComfyUI</button>
       </div>
       <p class="hint" id="restartText" role="status">添加新 LoRA 后，刷新页面即可，无需重启。</p>
+      <!-- 从手机移走过图片才出现，点了全部恢复 -->
       <button type="button" class="free" id="restore" hidden></button>
+      <!-- 版本和更新（js/update.js） -->
       <h2>关于</h2>
       <p class="hint"><b id="version">出图</b><br><span id="updateText" role="status"></span></p>
       <div class="news" id="updateNews"></div>
@@ -256,8 +345,13 @@
     </div>
   </dialog>
 
+  <!-- ==================== 弹窗：智能润色（js/polish.js） ==================== -->
   <dialog id="polisher" class="editor" tabindex="-1" aria-labelledby="polishName">
-    <header><button type="button" id="polishClose">取消</button><b id="polishName">智能润色</b><button type="button" id="polishUse">加进去</button></header>
+    <header>
+      <button type="button" id="polishClose">取消</button>
+      <b id="polishName">智能润色</b>
+      <button type="button" id="polishUse">加进去</button>
+    </header>
     <div class="scroll">
       <p class="hint" id="polishText" role="status"></p>
       <div class="chips" id="polishTags"></div>
@@ -265,6 +359,7 @@
     </div>
   </dialog>
 
+  <!-- ==================== 弹窗：删除时问删哪里 ==================== -->
   <dialog id="eraser" class="sheet" tabindex="-1" aria-labelledby="eraseTitle">
     <b id="eraseTitle"></b>
     <p class="hint" id="eraseText" role="status"></p>
@@ -273,6 +368,25 @@
     <button type="button" id="eraseCancel">取消</button>
   </dialog>
 
+  <!-- ==================== 弹窗：任务列表（js/tasks.js） ==================== -->
+  <dialog id="tasks" class="sheet tasks" tabindex="-1" aria-labelledby="tasksName">
+    <b id="tasksName">任务列表</b>
+    <!-- 两组里的每一条都由 JS 填 -->
+    <div id="tasksMineBox" hidden>
+      <h2>这台设备</h2>
+      <ol id="tasksMine"></ol>
+      <button type="button" class="danger" id="tasksStop" hidden>取消这台设备的全部任务</button>
+    </div>
+    <div id="tasksOtherBox" hidden>
+      <h2>其他设备</h2>
+      <ol id="tasksOther"></ol>
+    </div>
+    <p class="hint" id="tasksNone" hidden>没有任务。</p>
+    <p class="hint" id="tasksText" role="status"></p>
+    <button type="button" id="tasksClose">关闭</button>
+  </dialog>
+
+  <!-- ==================== 弹窗：更新公告（js/update.js） ==================== -->
   <dialog id="updateBox" class="sheet update" tabindex="-1" aria-label="发现新版本">
     <div class="news" id="noticeNews"></div>
     <label class="never" id="noticeMute"><input type="checkbox" id="noticeNever"><span>以后不再提示<small>仅在选择“暂不更新”时生效</small></span></label>
@@ -281,17 +395,33 @@
     <button type="button" id="noticeLater">暂不更新</button>
   </dialog>
 
+  <!-- ==================== 遮挡层：点了“隐藏”之后盖住全屏 ==================== -->
   <dialog id="cover" class="cover" aria-label="已隐藏"><button type="button" id="coverOff"><span>轻点恢复</span></button></dialog>
 
+  <!-- ==================== 解锁页：应用锁打开时最先看到的（js/lock.js） ==================== -->
   <dialog id="gate" class="lock" aria-labelledby="lockTitle">
     <b id="lockTitle"></b>
     <input id="code" type="text" inputmode="none" maxlength="4" autocomplete="off" aria-label="4 位数密码">
     <p id="lockText" role="status"></p>
-    <div class="pad" id="pad"><button type="button">1</button><button type="button">2</button><button type="button">3</button><button type="button">4</button><button type="button">5</button><button type="button">6</button><button type="button">7</button><button type="button">8</button><button type="button">9</button><span></span><button type="button">0</button><button type="button" id="back" aria-label="删一位">⌫</button></div>
+    <div class="pad" id="pad">
+      <button type="button">1</button>
+      <button type="button">2</button>
+      <button type="button">3</button>
+      <button type="button">4</button>
+      <button type="button">5</button>
+      <button type="button">6</button>
+      <button type="button">7</button>
+      <button type="button">8</button>
+      <button type="button">9</button>
+      <span></span>
+      <button type="button">0</button>
+      <button type="button" id="back" aria-label="删一位">⌫</button>
+    </div>
     <button type="button" id="faceGo" class="main"></button>
     <button type="button" id="lockSkip"></button>
   </dialog>
 
+  <!-- 其他 js 都由 app.js 带进来，所以这里只写它一个 -->
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

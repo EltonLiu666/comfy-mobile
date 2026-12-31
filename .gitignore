@@ -20,4 +20,7 @@ __pycache__/
 
 # 放进来的模型和说明不提交
 models/*
-!models/放模型的地方.txt
+!models/把模型放在这里.txt
+
+# 测试用的包
+tests/.packages/

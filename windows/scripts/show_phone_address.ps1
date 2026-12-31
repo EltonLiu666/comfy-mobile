@@ -7,7 +7,7 @@ Write-Host '将手机连接到同一个 Wi-Fi，用浏览器打开：'
 Write-Host ''
 Write-Host "    http://$(@($net.IPv4Address)[0].IPAddress):8188/m" -ForegroundColor Green
 Write-Host ''
-if (Test-Path (Join-Path $PSScriptRoot 'ComfyUI_windows_portable/ComfyUI/custom_nodes/comfy_mobile/https/cert.pem')) {
+if (Test-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'ComfyUI_windows_portable/ComfyUI/custom_nodes/comfy_mobile/https/cert.pem')) {
     Write-Host '已安装 https 证书的手机，请打开：'
     Write-Host ''
     Write-Host "    https://$([Net.Dns]::GetHostName().ToLower()).local:8443/m" -ForegroundColor Green

@@ -1,0 +1,47 @@
+# 每次推送和合并请求都自动跑一遍测试。只检查，不发布
+name: 测试
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: 页面、工作流、更新、安装脚本
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -r tests/requirements.txt
+      - run: playwright install --with-deps chromium
+      - run: python tests/run.py
+
+  windows:
+    name: 在 Windows 上跑
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: 双击用的测试脚本
+        shell: cmd
+        run: tests\run_tests.bat
+      - name: 系统自带的 PowerShell 能读懂安装脚本
+        shell: powershell
+        run: |
+          $failed = $false
+          Get-ChildItem scripts, windows/scripts -Filter *.ps1 | ForEach-Object {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) { $failed = $true; Write-Host "$($_.Name): $($e.Message)" }
+          }
+          if ($failed) { exit 1 }
+          & ./windows/scripts/show_phone_address.ps1

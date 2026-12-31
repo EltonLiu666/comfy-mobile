@@ -11,7 +11,7 @@ export const LIST = [
   { id: "polish", beta: true, name: "智能润色", about: "自动补充画面细节，由你挑选后加入。首次使用需下载模型" },
   { group: "角色" },
   { id: "known", name: "内置角色", about: "搜索模型自带的角色，无需 LoRA", used: (p) => p.source === "known" },
-  { id: "pair", name: "双人同框", about: "为两个角色分别设定 LoRA、服装和站位", reset: ["lora2", "outfit2", "character2", "strength2", "edited2", "side2"], used: (p) => Boolean(p.lora2) },
+  { id: "pair", name: "多人同框", about: "最多 4 个角色，分别设定 LoRA、服装和站位", reset: ["others", "order", "apart"], used: (p) => p.others.length > 0 },
   { group: "生成" },
   { id: "size", name: "画幅选择", about: "支持竖图、方图和横图。关闭时为竖图", reset: ["size"], used: (p, d) => p.size !== d.size },
   { id: "count", name: "批量出图", about: "一次生成 2、4 或 8 张。关闭时为 1 张", reset: ["count"] },
@@ -43,7 +43,6 @@ function show() {
   for (const el of document.querySelectorAll("[data-needs]")) el.classList.toggle("off", !on(el.dataset.needs));
   for (const box of $("features").querySelectorAll("input")) box.checked = on(box.value);
   $("moreFeatures").hidden = [...active].some((id) => !BASIC.includes(id));
-  $("sourceName").textContent = on("known") ? "角色" : "角色 LoRA";
 }
 
 function turn(f, want) {
@@ -57,7 +56,7 @@ function turn(f, want) {
     active.delete(f.id);
     const p = use.params();
     if (f.reset) kept[f.id] = Object.fromEntries(f.reset.map((k) => [k, p[k]]));
-    for (const k of f.reset ?? []) patch[k] = use.defaults[k];
+    for (const k of f.reset ?? []) patch[k] = structuredClone(use.defaults[k]);
   }
   write("features", [...active]);
   write("featuresKept", kept);

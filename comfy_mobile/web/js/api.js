@@ -33,25 +33,29 @@ export async function loraBase(name) {
     return (await json(`/view_metadata/loras?filename=${encodeURIComponent(name)}`)).ss_base_model_version ?? "";
   } catch { return ""; }
 }
-export async function queueIds() {
-  const q = await json("/queue");
-  return [...q.queue_running, ...q.queue_pending].map((x) => x[1]);
+// 队列里的全部任务，正在跑的在前面，后面按先后排好
+export async function queue() {
+  // 断线时请求可能一直挂着，给个时限，下次再问
+  const q = await json("/queue", { cache: "no-store", signal: AbortSignal.timeout?.(6000) });
+  const inOrder = [...q.queue_pending].sort((a, b) => a[0] - b[0]);
+  return [...q.queue_running, ...inOrder].map(([, id, , extra]) =>
+    ({ id, client: extra?.client_id ?? "", time: extra?.create_time, ...extra?.mobile_task }));
 }
-export async function submit(prompt, params) {
+// task 是任务列表里显示的 { title, detail }，不会写进图片
+export async function submit(prompt, params, task) {
   const r = await json("/prompt", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: "none", extra_pnginfo: { mobile: params } } }),
+    body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: "none", mobile_task: task, extra_pnginfo: { mobile: params } } }),
   });
   return r.prompt_id;
 }
-// 正在跑的和排队的全部停掉，包括电脑网页上点的
-export async function stopAll() {
-  const replies = [await post("/queue", { clear: true }), await post("/interrupt", {})];
-  if (replies.some((r) => !r.ok)) throw new Error("stop failed");
-}
+// 只停这几个任务，别的不碰
 export async function cancel(ids) {
-  await post("/queue", { delete: ids });
-  for (const prompt_id of ids) await post("/interrupt", { prompt_id });
+  const must = (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); };
+  must(await post("/queue", { delete: ids }));   // 先删还在排队的
+  // 再停正在跑的。旧版 ComfyUI 的 /interrupt 不认 prompt_id，会见谁停谁，所以先确认跑着的是自己的
+  const running = (await json("/queue")).queue_running.map((x) => x[1]);
+  for (const prompt_id of running.filter((id) => ids.includes(id))) must(await post("/interrupt", { prompt_id }));
 }
 export async function free() {
   const r = await post("/free", { unload_models: true, free_memory: true });
@@ -77,20 +81,3 @@ export const imageUrl = (shot, small) =>
   `/view?type=output&subfolder=mobile&filename=${encodeURIComponent(shot.name)}&v=${version(shot)}${small ? "&preview=webp;80" : ""}`;
 
 export const thumbUrl = (shot) => `/m/api/thumb?name=${encodeURIComponent(shot.name)}&v=${version(shot)}`;
-
-// 断线自动重连，手机锁屏回来也能接上
-export function connect({ message, online }) {
-  let ws, timer;
-  const open = () => {
-    clearTimeout(timer);
-    ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?clientId=${clientId}`);
-    ws.onopen = () => online(true);
-    ws.onclose = () => { online(false); timer = setTimeout(open, 2000); };
-    ws.onmessage = ({ data }) => {
-      if (typeof data === "string") message(JSON.parse(data));
-    };
-  };
-  open();
-  // 从后台回来时马上重连，不等那 2 秒
-  return () => { if (ws.readyState === WebSocket.CLOSED) open(); };
-}

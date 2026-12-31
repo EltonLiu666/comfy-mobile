@@ -133,6 +133,15 @@ async def remove(request):
     return web.json_response(await trash.remove(shots, folder, _read_params))
 
 
+async def alive(request):
+    """手机问“还在不在”：从它的那条连接回一句。手机没收到，就知道要重新连。"""
+    client = request.query.get("client", "")
+    if not client.startswith("mobile-"):
+        raise web.HTTPBadRequest()
+    await PromptServer.instance.send("mobile_alive", {}, client)
+    return web.json_response({"ok": True})
+
+
 async def notes(request):
     """每个 LoRA 旁边同名的 .txt。"""
     result = {}
@@ -162,6 +171,7 @@ app.router.add_get("/m/api/images", images)
 app.router.add_get("/m/api/thumb", thumb)
 app.router.add_get("/m/api/zip", bundle)
 app.router.add_get("/m/api/notes", notes)
+app.router.add_get("/m/api/alive", alive)
 app.router.add_get("/m/ca.crt", ca)
 app.router.add_post("/m/api/restart", restart.restart)
 app.router.add_get("/m/api/version", update.version)

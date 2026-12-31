@@ -1,0 +1,297 @@
+"""在手机大小的浏览器里实际点一遍。"""
+import pytest
+
+from fake_comfyui import ALPHA, BRAVO, CHARLIE, CHECKPOINT
+
+LONG_NEGATIVE = ", ".join(f"bad thing {i}" for i in range(80)) + ",\n(worst quality:1.4), ugly"
+
+
+def test_first_visit_shows_only_the_basics(open_phone):
+    phone = open_phone(everything=False)
+    assert phone.page.is_visible("#scene") and phone.page.is_visible("#negative")
+    phone.page.evaluate("localStorage.clear()")
+    phone.page.evaluate("localStorage.ready = 1")
+    phone.open()
+    assert not phone.page.is_visible("#roleAdd") and not phone.page.is_visible("#hires")
+
+
+def test_draw_sends_what_is_on_the_page(open_phone):
+    phone = open_phone()
+    phone.page.fill("#scene", "smile, beach")
+    phone.page.select_option("#lora", ALPHA)
+    graph = phone.draw()
+    assert "smile, beach" in graph["3"]["inputs"]["text"] and "alpha" in graph["3"]["inputs"]["text"]
+    assert graph["2"]["inputs"]["lora_name"] == ALPHA
+
+
+def test_page_never_scrolls_sideways(open_phone):
+    phone = open_phone()
+    for _ in range(3):
+        phone.page.click("#roleAdd")
+    assert phone.page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+# ---------- 负面词 ----------
+
+def test_switching_lora_never_changes_the_negative_prompt(open_phone):
+    phone = open_phone()
+    phone.page.fill("#negative", LONG_NEGATIVE)
+    for lora, outfit in [(ALPHA, "便服"), (BRAVO, "换装"), (ALPHA, "校服"), (CHARLIE, None), ("", None)]:
+        phone.page.select_option("#lora", lora)
+        if outfit:
+            phone.page.click(f"#outfit >> text={outfit}")
+        sent = phone.draw()["4"]["inputs"]["text"]
+        assert phone.page.input_value("#negative") == LONG_NEGATIVE
+        assert sent.startswith("bad thing 0") and "(worst quality:1.4), ugly" in sent
+        assert ("school uniform" in sent) == (outfit == "便服"), "“不要”的词只该在这套服装下出现"
+
+
+def test_words_in_the_prompt_are_not_avoided(open_phone):
+    phone = open_phone()
+    phone.page.select_option("#lora", ALPHA)
+    phone.page.click("#outfit >> text=便服")
+    phone.page.fill("#scene", "school uniform, street")
+    assert "school uniform" not in phone.draw()["4"]["inputs"]["text"]
+
+
+# ---------- 多人 ----------
+
+def add_role(phone, lora=None):
+    phone.page.click("#roleAdd")
+    if lora:
+        phone.page.locator(".role").last.locator("select").select_option(lora)
+
+
+def test_add_up_to_four_characters(open_phone):
+    phone = open_phone()
+    phone.page.select_option("#lora", ALPHA)
+    add_role(phone, BRAVO)
+    assert "bravo" in phone.page.input_value("#character2")
+    assert phone.page.is_hidden("#roleWarn")
+    add_role(phone)
+    assert phone.page.is_visible("#roleWarn"), "超过两个人要提醒"
+    add_role(phone, CHARLIE)
+    assert phone.page.is_disabled("#roleAdd")
+
+
+def test_drag_changes_positions_and_survives_reload(open_phone):
+    phone = open_phone()
+    phone.page.select_option("#lora", ALPHA)
+    add_role(phone, BRAVO)
+    add_role(phone, CHARLIE)
+    phone.page.locator("#order").scroll_into_view_if_needed()
+    phone.drag('.chip[data-who="0"]', 300)
+    assert phone.params()["order"] == [1, 2, 0]
+    assert phone.page.get_attribute("#main", "data-view") == "form", "拖站位时不能翻页"
+    phone.open()
+    assert phone.params()["order"] == [1, 2, 0] and phone.page.locator(".role").count() == 2
+
+
+def test_removing_a_character_keeps_the_rest(open_phone):
+    phone = open_phone()
+    add_role(phone, BRAVO)
+    add_role(phone, CHARLIE)
+    phone.page.locator(".role").first.locator(".head button").click()
+    p = phone.params()
+    assert [r["lora"] for r in p["others"]] == [CHARLIE] and sorted(p["order"]) == [0, 1]
+
+
+def test_turning_the_feature_off_and_on_restores_characters(open_phone):
+    phone = open_phone()
+    add_role(phone, BRAVO)
+    switch = phone.page.locator("#features label", has_text="多人同框")
+    phone.page.click("#settingsOpen")
+    switch.click()
+    assert phone.params()["others"] == []
+    switch.click()
+    assert [r["lora"] for r in phone.params()["others"]] == [BRAVO]
+
+
+# ---------- 终止任务 ----------
+
+def test_stop_leaves_desktop_jobs_alone(open_phone, server):
+    phone = open_phone(params={"count": 4})
+    first = server.add_desktop_job()
+    phone.wait(lambda: phone.page.is_visible("#job"))
+    assert phone.page.is_hidden("#stop"), "只有电脑的任务时，不该出现按钮"
+    phone.page.click("#go")
+    phone.wait(lambda: len(server.prompts) == 4)
+    phone.page.wait_for_selector("#go:enabled")
+    last = server.add_desktop_job()
+    phone.page.click("#stop")
+    phone.wait(lambda: len(server.stopped) == 4)
+    phone.page.wait_for_selector("#stop", state="hidden")
+    assert [i for i, _ in server.running + server.pending] == [first, last]
+
+
+def test_stop_interrupts_the_running_phone_job(open_phone, server):
+    phone = open_phone()
+    phone.page.click("#go")
+    phone.wait(lambda: server.running)
+    desktop = server.add_desktop_job()
+    phone.page.click("#stop")
+    phone.wait(lambda: server.stopped)
+    assert [i for i, _ in server.running] == [desktop]
+
+
+# ---------- 任务列表 ----------
+
+@pytest.fixture
+def busy_phone(open_phone, server):
+    """电脑的任务在跑，手机的 4 张排在后面，最后还有一个电脑的。任务列表已经打开。"""
+    phone = open_phone(params={"count": 4})
+    phone.page.select_option("#lora", ALPHA)
+    phone.page.fill("#scene", "smile, beach")
+    phone.desktop = [server.add_desktop_job()]
+    phone.page.click("#go")
+    phone.wait(lambda: len(server.pending) == 4)
+    phone.page.wait_for_selector("#go:enabled")
+    phone.desktop.append(server.add_desktop_job())
+    phone.page.click("#tasksOpen")
+    phone.page.wait_for_selector("#tasksOther li:nth-child(2)")
+    return phone
+
+
+def left(server):
+    return [i for i, _ in server.running + server.pending]
+
+
+def test_list_separates_this_phone_from_other_devices(busy_phone):
+    mine = busy_phone.page.locator("#tasksMine li").all_inner_texts()
+    assert len(mine) == 4 and "1/4" in mine[0] and "4/4" in mine[3]
+    assert "alpha" in mine[0] and "smile, beach" in mine[0] and "前面还有 1 个" in mine[0]
+    other = busy_phone.page.locator("#tasksOther li").all_inner_texts()
+    assert "电脑上的 ComfyUI" in other[0] and "正在运行" in other[0] and "前面还有 5 个" in other[1]
+
+
+def test_cancel_one_of_my_tasks(busy_phone, server):
+    page = busy_phone.page
+    page.locator("#tasksMine li").nth(1).locator("button").click()
+    page.wait_for_function("document.querySelectorAll('#tasksMine li').length === 3")
+    assert "2/4" not in page.inner_text("#tasksMine") and len(server.stopped) == 1
+    assert "共 3 张" in page.inner_text("#status")
+
+
+def test_cancel_all_of_mine_leaves_the_others(busy_phone, server):
+    busy_phone.page.click("#tasksStop")
+    busy_phone.page.wait_for_selector("#tasksMineBox", state="hidden")
+    assert left(server) == busy_phone.desktop
+
+
+def test_cancelling_other_devices_needs_two_taps(busy_phone, server):
+    button = busy_phone.page.locator("#tasksOther li").first.locator("button")
+    button.click()
+    busy_phone.page.wait_for_selector("text=确定取消？")
+    assert not server.stopped, "点一次不能真的取消"
+    button.click()
+    busy_phone.wait(lambda: server.stopped == busy_phone.desktop[:1])
+    busy_phone.page.wait_for_function("document.querySelector('#tasksMine .state').textContent === '准备中'")
+    assert len(left(server)) == 5
+
+
+def test_cancelling_the_running_one_does_not_count_as_finished(open_phone, server):
+    phone = open_phone(params={"count": 2})
+    phone.page.click("#go")
+    phone.wait(lambda: server.pending)
+    phone.page.wait_for_selector("#go:enabled")
+    phone.page.click("#tasksOpen")
+    phone.page.locator("#tasksMine li button").first.click()
+    phone.page.wait_for_function("document.querySelectorAll('#tasksMine li').length === 1")
+    phone.page.wait_for_timeout(200)
+    assert "第 1 张，共 1 张" in phone.page.inner_text("#status")
+
+
+def test_failed_cancel_keeps_the_task(busy_phone):
+    busy_phone.page.route("**/queue", lambda r: r.fulfill(status=500) if r.request.method == "POST" else r.fallback())
+    busy_phone.page.locator("#tasksMine li button").first.click()
+    busy_phone.page.wait_for_selector("text=没取消成")
+    assert busy_phone.page.locator("#tasksMine li").count() == 4
+    assert busy_phone.page.locator("#tasksMine li button:enabled").count() == 4
+
+
+def test_many_tasks_from_another_device_are_folded(open_phone, server):
+    phone = open_phone()
+    server.add_other_phone_jobs(16)
+    phone.page.click("#go")
+    phone.page.wait_for_selector("text=前面还有 16 个")
+    phone.page.click("#tasksOpen")
+    phone.page.wait_for_selector("text=其他手机或浏览器，16 个任务")
+    row = phone.page.locator("#tasksOther", has_text="other · 16/16").locator("li li").last
+    assert row.is_hidden() and phone.page.locator("#tasksMine li").count() == 1
+    phone.page.click("#tasksOther summary")
+    row.locator("button").click()
+    phone.page.wait_for_selector("text=确定取消？")
+    assert row.is_visible(), "刷新列表后要保持展开"
+    row.locator("button").click()
+    phone.page.wait_for_selector("text=其他手机或浏览器，15 个任务")
+    assert len(server.stopped) == 1
+
+
+# ---------- 旧图和修复 ----------
+
+@pytest.fixture
+def old_image(server):
+    """1.0 时期出的双人图，参数还是旧格式，第二个人在右边。"""
+    server.images.append({"name": "old.png", "params": {
+        "size": "832x1216", "seed": 5, "ckpt": CHECKPOINT, "scene": "smile, street", "negative": "lowres",
+        "lora": ALPHA, "character": "alpha, 1girl", "lora2": BRAVO, "character2": "bravo, 1girl", "side2": "right"}})
+
+
+def test_reuse_an_old_two_person_image(open_phone, old_image):
+    phone = open_phone()
+    phone.open_first_image()
+    phone.page.click("#reuse")
+    phone.page.wait_for_selector(".role")
+    p = phone.params()
+    assert p["others"][0]["lora"] == BRAVO and p["order"] == [0, 1] and p["seed"] == 5
+    assert phone.page.input_value("#character2") == "bravo, 1girl"
+
+
+@pytest.mark.parametrize("position, lora", [(0.2, ALPHA), (0.8, BRAVO)])
+def test_repair_knows_who_is_in_the_box(open_phone, server, old_image, position, lora):
+    phone = open_phone()
+    phone.open_first_image()
+    phone.page.click("#face")
+    # 有的版本要先选部位的分类
+    group = phone.page.locator('#faceGroup [data-group="normal"]')
+    if group.count() and group.is_visible():
+        group.click()
+    phone.page.wait_for_timeout(200)
+    stage = phone.page.locator("#faceStage").bounding_box()
+    phone.page.mouse.click(stage["x"] + stage["width"] * position, stage["y"] + stage["height"] * 0.3)
+    phone.page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    graph = server.prompts[-1]["prompt"]
+    assert [n["inputs"]["lora_name"] for n in graph.values() if n["class_type"] == "LoraLoader"] == [lora]
+
+
+def test_logic_repair_starts_from_the_last_box(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    box = {"kind": "face", "x": 300, "y": 300, "w": 200, "h": 240, "width": 832, "height": 1216, "power": 1, "who": 0}
+    server.save_picture(page.evaluate("""async (b) => { const w = await import('/m/js/workflow.js');
+        return w.buildFix({ ...w.DEFAULTS, ckpt: 'x', lora: '' }, 'old.png', b, 1); }""", box))
+    phone.open_first_image()
+    page.click("#face")
+    page.click("#faceWhat label:has([value=logic])")
+    page.wait_for_selector("text=已框住上次修的地方")
+    assert page.is_hidden("#facePower") and page.is_hidden("#faceWho")
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    graph = server.prompts[-1]["prompt"]
+    soft = graph["81"]["inputs"]
+    assert (graph["61"]["inputs"]["x"] + soft["left"], graph["61"]["inputs"]["y"] + soft["top"]) == (300, 300)
+
+
+def test_repair_can_skip_the_character(open_phone, server, old_image):
+    phone = open_phone()
+    phone.open_first_image()
+    phone.page.click("#face")
+    phone.page.wait_for_timeout(200)
+    stage = phone.page.locator("#faceStage").bounding_box()
+    phone.page.mouse.click(stage["x"] + stage["width"] * 0.8, stage["y"] + stage["height"] * 0.3)
+    assert phone.page.locator("#faceWho label:has(:checked)").inner_text() == "bravo", "先按位置自动认"
+    phone.page.click("#faceWho label:has([value=\"-1\"])")
+    phone.page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    assert not [n for n in server.prompts[-1]["prompt"].values() if n["class_type"] == "LoraLoader"]

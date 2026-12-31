@@ -1,19 +1,23 @@
 // 修复：局部精修是框住一块，放大重画再贴回原图；全局修复是整张重画一遍
-import { fixArea } from "./workflow.js";
+import { names } from "./roles.js";
+import { fixArea, people, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const chosen = (id) => $(id).querySelector(":checked").value;
 const whole = () => chosen("faceMode") === "whole";
+const logic = () => !whole() && chosen("faceWhat") === "logic";   // 只修上次的框和周围接不上的地方
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 const LEAST = 64;    // 框最小多少像素（原图）
 const NEAR = 26;     // 离角多近算按住了角（屏幕）
 const TAP = 8;       // 手指动得比这少就算点一下
-const SIZES = { face: 0.32, hand: 0.2, other: 0.3 };   // 点一下时框多大，占短边几成
+const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, hair: 0.4, body: 0.45, back: 0.4, logic: 0.32 };   // 点一下时框多大，占短边几成
 
 let use = {};        // 外面给的 start(选项)，返回要显示的错误，成功返回空
 let shot = null;     // 正在修的那张，null 就是没在修
 let box = null;      // 框的位置 { x, y, w, h }，原图像素
+let manual = null;   // 手动选的角色，-1 是不选；null 是按框的位置自动认
+let previous = null; // 这张图上次修的框
 let drag = null;     // 手指正在做什么
 
 const full = () => ({ W: $("big").naturalWidth, H: $("big").naturalHeight });
@@ -71,40 +75,40 @@ function moved(e) {
   const p = at(e), { W, H } = full();
   if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) >= TAP) drag.real = true;
   if (!drag.real) return;
+  if (box) delete box.found;   // 自己动过了，就不是自动框上的
   if (drag.does === "new") box = between(drag.start, p);
   if (drag.does === "size") box = between(drag.fixed, { x: clamp(p.x + drag.off.x, 0, W), y: clamp(p.y + drag.off.y, 0, H) });
   if (drag.does === "move") Object.assign(box, { x: clamp(p.x + drag.off.x, 0, W - box.w), y: clamp(p.y + drag.off.y, 0, H - box.h) });
   draw();
 }
 
-// 送去修的选项。双人分左右时，看框在哪边就知道是谁
+const many = () => shot.params.others.length > 0;
+
+// 背景和逻辑重修跟角色没关系；单人又没有 LoRA 的也没得选
+const asks = () => !whole() && !logic() && chosen("faceWhat") !== "back" && (many() || Boolean(people(shot.params)[0].lora));
+
+// 按站位分开画的，看框在哪一块就知道是谁
+function autoWho() {
+  const { order, apart } = shot.params;
+  if (!box || !apart) return 0;
+  return order[Math.min(Math.floor((box.x + box.w / 2) / full().W * order.length), order.length - 1)];
+}
+const whoNow = () => (logic() ? -1 : asks() ? manual ?? autoWho() : autoWho());
+
+// 送去修的选项
 function options() {
-  const { W, H } = full(), p = shot.params;
+  const { W, H } = full();
   const all = { kind: whole() ? "whole" : chosen("faceWhat"), width: W, height: H, power: Number(chosen("facePower")) };
   if (whole()) return all;
-  const b = Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.floor(v)]));
-  const right = b.x + b.w / 2 > W / 2;
-  const second = asks() ? chosen("faceWho") === "2" : Boolean(p.lora2) && right === (p.side2 === "right");
-  return { ...all, ...b, second };
+  return { ...all, ...Object.fromEntries(["x", "y", "w", "h"].map((k) => [k, Math.floor(box[k])])), who: whoNow() };
 }
-
-// LoRA 的简称：取文件名里第一段像名字的，比如 AB-Name-Skin… 就是 Name。两个简称一样就用全名
-function names() {
-  const p = shot.params;
-  const files = [p.source === "known" ? p.known?.zh || p.known?.tag || "" : p.lora, p.lora2].map((f) => (f ?? "").split(/[\\/]/).pop().replace(/\.safetensors$/i, ""));
-  const short = files.map((f) => f.split(/[-_\s(（.]+/).find((w) => w.length > 2 && !/^\d+$/.test(w)) ?? f);
-  const same = short[0].toLowerCase() === short[1].toLowerCase();
-  return (same ? files : short).map((n, i) => n || `第${i ? "二" : "一"}个人`);
-}
-
-// 双人不分左右的，才要问修谁
-const asks = () => Boolean(shot.params.lora2) && !["left", "right"].includes(shot.params.side2);
 
 function hint() {
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
-  if (!box) return "在图上点一下，或者按住拖一个框";
+  if (!box) return logic() ? "修过的地方和周围接不上时用。框住上次修的地方" : "在图上点一下，或者按住拖一个框";
+  if (logic()) return `${box.found ? "已框住上次修的地方。" : ""}会重画框边缘的一圈，让里外接得上。拖角改大小，拖中间移动`;
   const o = options(), times = fixArea(o).k;
-  const who = shot.params.lora2 && !asks() ? `，修的是 ${names()[Number(o.second)]}` : "";
+  const who = !asks() ? "" : o.who === -1 ? "，不用角色的 LoRA" : many() ? `，修的是 ${names(shot.params)[o.who]}` : "";
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
 }
 
@@ -116,6 +120,7 @@ function draw() {
   $("faceBox").hidden = $("facePeek").hidden = !local || !box;
   $("faceFixGo").disabled = local && !box;
   $("faceText").textContent = hint();
+  for (const input of $("faceWho").querySelectorAll("input")) input.checked = Number(input.value) === whoNow();
   if (!local || !box) return;
   Object.assign($("faceBox").style, { left: `${box.x * s.k}px`, top: `${box.y * s.k}px`, width: `${box.w * s.k}px`, height: `${box.h * s.k}px` });
   // 旁边的小窗放大显示框住的地方，手指挡住了也看得到
@@ -127,17 +132,33 @@ function draw() {
 // 切换局部、全局，或者换了部位
 function pick() {
   $("faceLocal").hidden = whole();
-  $("faceWho").hidden = whole() || !asks();
+  $("faceWho").hidden = !asks();
+  $("facePower").hidden = logic();   // 强度是固定的
   requestAnimationFrame(draw);   // 面板高度变了，图片会跟着缩放
 }
 
 export const active = () => Boolean(shot);
 
+// 选了逻辑重修，又还没框，就先框住上次修的地方
+function useBefore() { if (logic() && !box && previous) box = { ...previous, found: true }; }
+
+// 上次修的框要从图片里读，晚一点才知道
+export function found(target, before) {
+  if (shot?.name !== target.name) return;
+  previous = before;
+  useBefore();
+  draw();
+}
+
 export function open(target) {
-  shot = target;
-  box = drag = null;
-  for (const id of ["faceMode", "faceWhat", "faceWho"]) $(id).querySelector("input").checked = true;
-  $("faceWho").querySelectorAll("span").forEach((s, i) => { s.textContent = names()[i]; });
+  shot = { ...target, params: upgrade(target.params) };
+  box = drag = manual = previous = null;
+  for (const id of ["faceMode", "faceWhat"]) $(id).querySelector("input").checked = true;
+  $("faceWho").replaceChildren(...[...names(shot.params), "不选"].map((name, i, all) => {
+    const label = document.createElement("label");
+    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "faceWho", value: i === all.length - 1 ? -1 : i }), Object.assign(document.createElement("span"), { textContent: name }));
+    return label;
+  }));
   $("facePower").querySelectorAll("input")[1].checked = true;
   $("viewActions").hidden = true;
   $("facePanel").hidden = false;
@@ -145,7 +166,7 @@ export function open(target) {
 }
 
 export function close() {
-  shot = box = drag = null;
+  shot = box = drag = previous = null;
   $("viewActions").hidden = false;
   $("facePanel").hidden = $("faceStage").hidden = true;
 }
@@ -166,7 +187,14 @@ export function start(actions) {
     drag = null;
   });
   stage.addEventListener("pointercancel", () => { drag = null; });
-  $("faceMode").onchange = $("faceWhat").onchange = $("faceWho").onchange = pick;
+  $("faceMode").onchange = pick;
+  $("faceWhat").onchange = () => {
+    if (box?.found && !logic()) box = null;   // 自动框上的，换别的部位就不算了
+    useBefore();
+    pick();
+  };
+  // 用 click：自动认出来的那个再点一次，也算手动选了
+  $("faceWho").onclick = (e) => { if (e.target.name === "faceWho") { manual = Number(e.target.value); draw(); } };
   $("big").addEventListener("load", draw);
   addEventListener("resize", draw);
   $("faceCancel").onclick = close;
