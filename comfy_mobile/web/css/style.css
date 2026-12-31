@@ -283,6 +283,11 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .sheet button { display: block; width: 100%; min-height: 52px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--snow); }
 .sheet .danger { color: var(--alarm); }
 .sheet button:disabled { opacity: .45; }
+/* 名字太长就省略。“逻辑重修”占一整行 */
+.face #faceWho label { min-width: 0; padding: 0 4px; overflow: hidden; }
+.face #faceWho span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face #faceWhat .all { grid-column: 1 / -1; }
+
 /* 任务列表 */
 .tasks { max-height: 80dvh; overflow-y: auto; text-align: left; }
 .tasks > b { display: block; text-align: center; }

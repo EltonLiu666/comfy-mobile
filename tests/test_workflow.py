@@ -113,7 +113,7 @@ def test_broken_saved_settings_are_repaired(workflow):
     assert len(new["others"]) == 3 and new["order"] == [0, 1, 2, 3]
 
 
-@pytest.mark.parametrize("kind", ["face", "hair", "hand", "body", "leg", "back", "whole"])
+@pytest.mark.parametrize("kind", ["face", "hair", "hand", "body", "leg", "back", "logic", "whole"])
 def test_every_kind_of_repair_is_a_valid_graph(workflow, kind):
     for power in range(3):
         graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
@@ -130,3 +130,39 @@ def test_repair_uses_the_chosen_character(workflow):
 def test_repairing_the_background_uses_no_lora(workflow):
     graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)", BASE, {**BOX, "kind": "back", "who": 0})
     assert not nodes(graph, "LoraLoader")
+
+
+FIX = "(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)"
+
+
+def test_repair_without_a_character(workflow):
+    graph = workflow(FIX, BASE, {**BOX, "kind": "face", "who": -1})
+    assert not nodes(graph, "LoraLoader") and "alpha" not in graph["3"]["inputs"]["text"]
+
+
+@pytest.mark.parametrize("box", [
+    {"x": 300, "y": 300, "w": 200, "h": 240}, {"x": 0, "y": 0, "w": 200, "h": 200},
+    {"x": 632, "y": 1016, "w": 200, "h": 200}, {"x": 0, "y": 0, "w": 832, "h": 1216}, {"x": 50, "y": 700, "w": 700, "h": 64}])
+def test_logic_repair_redraws_only_a_ring(workflow, box):
+    b = {**BOX, **box, "kind": "logic", "who": -1}
+    graph = workflow(FIX, BASE, b)
+    check_links(graph)
+    crop = graph["61"]["inputs"]
+    assert crop["x"] >= 0 and crop["y"] >= 0 and crop["x"] + crop["width"] <= 832 and crop["y"] + crop["height"] <= 1216
+    assert crop["x"] <= box["x"] and crop["x"] + crop["width"] >= box["x"] + box["w"]
+    assert graph["64"]["inputs"]["denoise"] == 0.45 and not nodes(graph, "LoraLoader")
+    assert graph["69"]["inputs"]["mask"] == graph["85"]["inputs"]["mask"], "重画的和贴回去的要是同一块"
+    assert all(v >= 0 for v in graph["81"]["inputs"].values() if isinstance(v, int))
+
+
+@pytest.mark.parametrize("kind", ["face", "back", "logic"])
+def test_the_last_box_can_be_read_back(workflow, kind):
+    for box in ({"x": 300, "y": 300, "w": 200, "h": 240}, {"x": 0, "y": 900, "w": 150, "h": 316}):
+        found = workflow(FIX.replace("w.buildFix", "w.previousBox(w.buildFix") + ")", BASE, {**BOX, **box, "kind": kind, "who": 0})
+        assert found == box
+
+
+def test_pictures_without_a_repair_have_no_box(workflow):
+    assert workflow(FIX.replace("w.buildFix", "w.previousBox(w.buildFix") + ")", BASE, {**BOX, "kind": "whole"}) is None
+    assert workflow("(w, p) => w.previousBox(w.buildWorkflow({ ...w.DEFAULTS, ...p }, 1))", BASE) is None
+    assert workflow("(w) => w.previousBox(null)") is None

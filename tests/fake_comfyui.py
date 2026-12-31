@@ -1,5 +1,6 @@
 """假的 ComfyUI：只有手机页会用到的几个接口，不需要显卡和模型，也不会真的画图。"""
 import asyncio
+import json
 import struct
 import threading
 import zlib
@@ -18,10 +19,11 @@ NOTES = {
 }
 
 
-def png(width, height):
+def png(width, height, prompt=None):
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    note = chunk(b"tEXt", b"prompt\0" + json.dumps(prompt).encode()) if prompt else b""
     rows = (b"\0" + b"\x78\x82\xbe" * width) * height
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + note
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
@@ -178,6 +180,10 @@ class FakeComfyUI:
                 self._add(i, "mobile-other")
             await self._status()
         self._call(add())
+
+    def save_picture(self, prompt):
+        """电脑上的图换成这一张，里面存着工作流。"""
+        self._picture = png(832, 1216, prompt)
 
     def add_desktop_job(self):
         """电脑网页上提交了一个任务。"""

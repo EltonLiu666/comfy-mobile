@@ -17,6 +17,7 @@ export const DEFAULTS = {
 
 export const HIRES = { scale: 1.4, steps: 26, denoise: 0.35 };
 
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export const tidy = (s) => s.split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean).join(", ");
 
 export function positivePrompt(p) {
@@ -171,9 +172,14 @@ const PLAIN = /\b(quality|masterpiece)\b/i;
 // 轻修、标准、重画各重画多少；整张容易走样，都低一点
 const POWER = { part: [0.35, 0.5, 0.62], whole: [0.25, HIRES.denoise, 0.5] };
 
+// b.who 是 -1 就是“不选”：不挂 LoRA，也不带任何角色的词
+const repairer = (p, b) => (b.who === -1 ? { lora: "", character: "", strength: 0 } : people(p)[b.who ?? 0]);
+
 // 框住的那块该写什么词
 function partWords(p, b) {
-  const own = tidy(people(p)[b.who ?? 0].character).split(", ").filter(Boolean);
+  // 逻辑重修：用原图的词，只多要一个“接得上”
+  if (b.kind === "logic") return { text: [...positivePrompt(p).split(", "), "seamless blending", "consistent lighting"], avoid: [] };
+  const own = tidy(repairer(p, b).character).split(", ").filter(Boolean);
   const scene = tidy(p.scene).split(", ").filter(Boolean);
   const pick = (...kinds) => [...own, ...scene].filter((w) => PLAIN.test(w) || kinds.some((k) => k.test(w)));
   if (b.kind === "hand") return {
@@ -216,6 +222,7 @@ function buildWholeFix(p, name, b, seed) {
 // 真正拿去重画的那块：比框四周多带一圈，让模型看得到周围，这一圈也用来柔和过渡，框里面就能修满。
 // 返回裁哪里、放大到多大（64 的倍数）、放大几倍
 export function fixArea(b) {
+  if (b.kind === "logic") return logicArea(b);
   const more = Math.round(Math.max(b.w, b.h) * 0.15);
   const x = Math.max(b.x - more, 0), y = Math.max(b.y - more, 0);
   const w = Math.min(b.x + b.w + more, b.width) - x, h = Math.min(b.y + b.h + more, b.height) - y;
@@ -224,14 +231,55 @@ export function fixArea(b) {
   return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
 }
 
-// b：kind 修哪里（face、hand、leg、hair、body、back、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
-// who 修第几个角色（从 0 数），power 重画多少（0 到 2）
+// 逻辑重修：修过的地方和周围接不上时，只重画上次那个框边缘的一圈。强度固定，太低接不上，太高又会画出新东西
+const LOGIC_DENOISE = 0.45;
+
+// 要多看一些周围：边长约为框长边的 1.6 倍，在 384 到 768 之间，图越大跟着放大；框本身更大时至少包住框
+function logicArea(b) {
+  const scale = Math.max(1, Math.min(b.width, b.height) / 832);
+  const side = Math.round(clamp(Math.max(b.w, b.h) * 1.6, 384 * scale, 768 * scale));
+  const w = Math.min(b.width, Math.max(side, b.w)), h = Math.min(b.height, Math.max(side, b.h));
+  const x = clamp(Math.round(b.x + b.w / 2 - w / 2), 0, b.width - w), y = clamp(Math.round(b.y + b.h / 2 - h / 2), 0, b.height - h);
+  const k = 1024 / Math.max(w, h), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
+  return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
+}
+
+// 环形遮罩：框中间约七成不动，框的边缘重画得最多，再往外逐渐减到不动
+function ringMask(g, b, a) {
+  const w = Math.max(1, Math.round(b.w * 0.7)), h = Math.max(1, Math.round(b.h * 0.7));
+  const soft = Math.max(2, Math.round(Math.min(b.w - w, b.h - h) / 2));
+  g[80] = { class_type: "SolidMask", inputs: { value: 1, width: a.w, height: a.h } };
+  g[81] = { class_type: "FeatherMask", inputs: { mask: ["80", 0], left: b.x - a.x, top: b.y - a.y, right: a.x + a.w - b.x - b.w, bottom: a.y + a.h - b.y - b.h } };
+  g[82] = { class_type: "SolidMask", inputs: { value: 1, width: w, height: h } };
+  g[83] = { class_type: "FeatherMask", inputs: { mask: ["82", 0], left: soft, top: soft, right: soft, bottom: soft } };
+  g[84] = { class_type: "MaskComposite", inputs: { destination: ["81", 0], source: ["83", 0], x: Math.round(b.x + (b.w - w) / 2) - a.x, y: Math.round(b.y + (b.h - h) / 2) - a.y, operation: "subtract" } };
+  g[85] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["63", 0], mask: ["84", 0] } };
+  g[64].inputs.latent_image = ["85", 0];
+  g[69].inputs.mask = ["84", 0];   // 贴回原图也用同一个遮罩
+  delete g[67];
+  delete g[68];
+}
+
+// 从图片里存的工作流找出上次修的框。整张修复和普通出图没有框，返回空
+export function previousBox(graph) {
+  const nodes = Object.values(graph ?? {}), crop = nodes.find((n) => n.class_type === "ImageCrop")?.inputs;
+  const paste = nodes.find((n) => n.class_type === "ImageCompositeMasked")?.inputs;
+  if (!crop || !paste) return null;
+  // 羽化的宽度就是裁剪的边到框的距离。逻辑重修的遮罩多套了一层
+  const mask = graph[paste.mask?.[0]];
+  const soft = (mask?.class_type === "MaskComposite" ? graph[mask.inputs.destination[0]] : mask)?.inputs ?? {};
+  const [left, top, right, bottom] = ["left", "top", "right", "bottom"].map((k) => Number(soft[k]) || 0);
+  return { x: crop.x + left, y: crop.y + top, w: Math.max(crop.width - left - right, 1), h: Math.max(crop.height - top - bottom, 1) };
+}
+
+// b：kind 修哪里（face、hand、leg、hair、body、back、logic、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
+// who 修第几个角色（从 0 数，-1 是不选），power 重画多少（0 到 2）
 export function buildFix(p, name, b, seed) {
   p = upgrade(p);
   if (b.kind === "whole") return buildWholeFix(p, name, b, seed);
-  // 背景跟人没关系，不挂 LoRA，免得又画出一个人
-  const { lora: own, strength: power } = people(p)[b.who ?? 0];
-  const lora = b.kind === "back" ? "" : own;
+  // 背景跟人没关系，不挂 LoRA，免得又画出一个人。逻辑重修只管接上，也不挂
+  const { lora: own, strength: power } = repairer(p, b);
+  const lora = b.kind === "back" || b.kind === "logic" ? "" : own;
   const last = lora ? "2" : "1";
   const { text, avoid } = partWords(p, b);
   const negative = [tidy(p.negative), avoidWords(p), ...avoid];
@@ -254,6 +302,10 @@ export function buildFix(p, name, b, seed) {
     69: { class_type: "ImageCompositeMasked", inputs: { destination: ["60", 0], source: ["66", 0], x: a.x, y: a.y, resize_source: false, mask: ["68", 0] } },
     70: { class_type: "SaveImage", inputs: { images: ["69", 0], filename_prefix: `mobile/img_${stamp()}` } },
   };
+  if (b.kind === "logic") {
+    g[64].inputs.denoise = LOGIC_DENOISE;
+    ringMask(g, b, a);
+  }
   if (lora) g[2] = { class_type: "LoraLoader", inputs: { model: ["1", 0], clip: ["1", 1], lora_name: lora, strength_model: power, strength_clip: power } };
   return g;
 }

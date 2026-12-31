@@ -263,3 +263,35 @@ def test_repair_knows_who_is_in_the_box(open_phone, server, old_image, position,
     phone.wait(lambda: server.prompts)
     graph = server.prompts[-1]["prompt"]
     assert [n["inputs"]["lora_name"] for n in graph.values() if n["class_type"] == "LoraLoader"] == [lora]
+
+
+def test_logic_repair_starts_from_the_last_box(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    box = {"kind": "face", "x": 300, "y": 300, "w": 200, "h": 240, "width": 832, "height": 1216, "power": 1, "who": 0}
+    server.save_picture(page.evaluate("""async (b) => { const w = await import('/m/js/workflow.js');
+        return w.buildFix({ ...w.DEFAULTS, ckpt: 'x', lora: '' }, 'old.png', b, 1); }""", box))
+    phone.open_first_image()
+    page.click("#face")
+    page.click("#faceWhat label:has([value=logic])")
+    page.wait_for_selector("text=已框住上次修的地方")
+    assert page.is_hidden("#facePower") and page.is_hidden("#faceWho")
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    graph = server.prompts[-1]["prompt"]
+    soft = graph["81"]["inputs"]
+    assert (graph["61"]["inputs"]["x"] + soft["left"], graph["61"]["inputs"]["y"] + soft["top"]) == (300, 300)
+
+
+def test_repair_can_skip_the_character(open_phone, server, old_image):
+    phone = open_phone()
+    phone.open_first_image()
+    phone.page.click("#face")
+    phone.page.wait_for_timeout(200)
+    stage = phone.page.locator("#faceStage").bounding_box()
+    phone.page.mouse.click(stage["x"] + stage["width"] * 0.8, stage["y"] + stage["height"] * 0.3)
+    assert phone.page.locator("#faceWho label:has(:checked)").inner_text() == "bravo", "先按位置自动认"
+    phone.page.click("#faceWho label:has([value=\"-1\"])")
+    phone.page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    assert not [n for n in server.prompts[-1]["prompt"].values() if n["class_type"] == "LoraLoader"]

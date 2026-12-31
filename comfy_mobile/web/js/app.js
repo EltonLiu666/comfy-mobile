@@ -12,7 +12,7 @@ import * as polish from "./polish.js";
 import * as roles from "./roles.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
-import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, people, tidy, upgrade } from "./workflow.js";
+import { DEFAULTS, avoidWords, buildFix, buildWorkflow, parseNote, people, previousBox, tidy, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -375,7 +375,7 @@ function refreshStatus() {
 }
 
 // 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
-const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景" };
+const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修" };
 function taskName(used, extra = "") {
   const who = people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used).join("、") : "出图";
   return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80) };
@@ -588,7 +588,7 @@ face.start({
     // 旧图的参数可能不全；底模换过名字就用现在的
     const used = { ...DEFAULTS, ...upgrade(shot.params) };
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
-    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" ? [] : [people(used)[b.who].lora];
+    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.who === -1 ? [] : [people(used)[b.who].lora];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
     try {
@@ -609,7 +609,25 @@ face.start({
     return "";
   },
 });
-$("face").onclick = () => face.open(current);
+$("face").onclick = async () => {
+  const shot = current;
+  face.open(shot);
+  // 图里存着工作流，读出来就知道上次修的是哪一块
+  try { face.found(shot, previousBox(readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer()))); } catch { /* 读不到就自己框 */ }
+};
+
+// ComfyUI 把工作流存在 PNG 的 tEXt 块里，名字叫 prompt
+function readPrompt(buffer) {
+  const view = new DataView(buffer), latin = new TextDecoder("latin1");
+  const text = (from, size) => latin.decode(new Uint8Array(buffer, from, size));
+  if (text(1, 3) !== "PNG") return null;
+  for (let at = 8; at + 12 <= buffer.byteLength; at += 12 + view.getUint32(at)) {
+    const kind = text(at + 4, 4);
+    if (kind === "IDAT") break;   // 文字都在图像数据前面
+    if (kind === "tEXt" && text(at + 8, 7) === "prompt\0") return JSON.parse(text(at + 15, view.getUint32(at) - 7));
+  }
+  return null;
+}
 $("viewer").addEventListener("close", () => { if (face.active()) face.close(); });
 
 /* ---------- 角色 2 起 ---------- */
