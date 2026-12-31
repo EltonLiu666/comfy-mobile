@@ -1,0 +1,160 @@
+"""假的 ComfyUI：只有手机页会用到的几个接口，不需要显卡和模型，也不会真的画图。"""
+import asyncio
+import struct
+import threading
+import zlib
+from itertools import count
+
+from aiohttp import web
+
+CHECKPOINT = "test_checkpoint.safetensors"
+ALPHA, BRAVO, CHARLIE = "alpha_v1.safetensors", "bravo_v1.safetensors", "charlie_v1.safetensors"
+NOTES = {
+    ALPHA: "[校服]\n触发词：alpha\n特征词：1girl, black hair, school uniform\n强度：0.8\n"
+           "[便服]\n触发词：alpha\n特征词：1girl, black hair, white shirt\n强度：0.7\n不要：school uniform\n",
+    BRAVO: "[原装]\n触发词：bravo\n特征词：1girl, blue eyes, goggles\n强度：0.9\n"
+           "[换装]\n触发词：bravo\n特征词：1girl, blue eyes\n强度：0.6\n不要：goggles\n",
+    CHARLIE: "触发词：charlie\n特征词：1boy, tall\n强度：0.8\n",
+}
+
+
+def png(width, height):
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + b"\x78\x82\xbe" * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+class FakeComfyUI:
+    def __init__(self, folder):
+        self.prompts = []       # 收到的 /prompt，原样留着
+        self.images = []        # 手机上“最近的图片”
+        self.running, self.pending = [], []   # 每项是 (编号, 谁提交的)
+        self.stopped = []       # 被停掉的编号
+        self._sockets, self._ids = [], count(1)
+        self._picture = png(832, 1216)
+        self._loop = asyncio.new_event_loop()
+        threading.Thread(target=self._loop.run_forever, daemon=True).start()
+        self._call(self._start(folder))
+
+    def _call(self, work):
+        return asyncio.run_coroutine_threadsafe(work, self._loop).result(10)
+
+    async def _start(self, folder):
+        app = web.Application()
+        get, post = app.router.add_get, app.router.add_post
+
+        def answer(make):
+            async def handler(request):
+                return web.json_response(make())
+            return handler
+        get("/ws", self._socket)
+        get("/m/api/images", answer(lambda: self.images))
+        get("/m/api/notes", answer(lambda: NOTES))
+        get("/m/api/thumb", self._image)
+        get("/view", self._image)
+        get("/object_info/{node}", self._options)
+        get("/view_metadata/loras", answer(lambda: {}))
+        get("/queue", answer(lambda: {"queue_running": [[0, i, {}, {"client_id": w}] for i, w in self.running],
+                                       "queue_pending": [[0, i, {}, {"client_id": w}] for i, w in self.pending]}))
+        get("/history/{id}", answer(lambda: {}))
+        post("/prompt", self._submit)
+        post("/queue", self._delete)
+        post("/interrupt", self._interrupt)
+        app.router.add_static("/m", folder)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        site = web.TCPSite(self._runner, "127.0.0.1", 0)
+        await site.start()
+        self.url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+
+    def close(self):
+        async def stop():
+            for s in self._sockets:
+                await s.close()
+            await self._runner.cleanup()
+        self._call(stop())
+        self._loop.call_soon_threadsafe(self._loop.stop)
+
+    # ---------- 接口 ----------
+
+    async def _socket(self, request):
+        s = web.WebSocketResponse()
+        await s.prepare(request)
+        self._sockets.append(s)
+        await self._status()
+        async for _ in s:
+            pass
+        self._sockets.remove(s)
+        return s
+
+    async def _image(self, request):
+        return web.Response(body=self._picture, content_type="image/png")
+
+    async def _options(self, request):
+        node = request.match_info["node"]
+        key, names = ("ckpt_name", [CHECKPOINT]) if "Checkpoint" in node else ("lora_name", [ALPHA, BRAVO, CHARLIE])
+        return web.json_response({node: {"input": {"required": {key: [names]}}}})
+
+    async def _submit(self, request):
+        body = await request.json()
+        self.prompts.append(body)
+        i = f"job{next(self._ids)}"
+        self._add(i, body["client_id"])
+        await self._status()
+        return web.json_response({"prompt_id": i})
+
+    async def _delete(self, request):
+        body = await request.json()
+        if body.get("clear"):
+            self.stopped += [i for i, _ in self.pending]
+            self.pending.clear()
+        gone = [x for x in self.pending if x[0] in body.get("delete", [])]
+        self.stopped += [i for i, _ in gone]
+        self.pending = [x for x in self.pending if x not in gone]
+        await self._status()
+        return web.Response()
+
+    async def _interrupt(self, request):
+        want = (await request.json()).get("prompt_id")
+        for x in list(self.running):
+            if want in (None, x[0]):
+                self.stopped.append(x[0])
+                await self._leave(x, "execution_interrupted")
+        return web.Response()
+
+    # ---------- 队列 ----------
+
+    def _add(self, i, who):
+        (self.pending if self.running else self.running).append((i, who))
+
+    async def _send(self, kind, data):
+        for s in self._sockets:
+            await s.send_json({"type": kind, "data": data})
+
+    async def _status(self):
+        await self._send("status", {"status": {"exec_info": {"queue_remaining": len(self.running) + len(self.pending)}}})
+
+    async def _leave(self, x, kind):
+        self.running.remove(x)
+        if self.pending:
+            self.running.append(self.pending.pop(0))
+        await self._send(kind, {"prompt_id": x[0]})
+        await self._status()
+
+    # ---------- 给测试用 ----------
+
+    def add_desktop_job(self):
+        """电脑网页上提交了一个任务。"""
+        async def add():
+            i = f"desktop{next(self._ids)}"
+            self._add(i, "desktop")
+            await self._status()
+            return i
+        return self._call(add())
+
+    def finish_all(self):
+        async def finish():
+            while self.running:
+                await self._leave(self.running[0], "execution_success")
+        self._call(finish())

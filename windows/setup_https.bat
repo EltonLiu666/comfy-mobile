@@ -7,6 +7,6 @@ if not exist "ComfyUI_windows_portable\python_embeded\python.exe" (
   pause
   exit /b 1
 )
-"ComfyUI_windows_portable\python_embeded\python.exe" -s make_https.py
+"ComfyUI_windows_portable\python_embeded\python.exe" -s scripts\setup_https.py
 echo.
 pause

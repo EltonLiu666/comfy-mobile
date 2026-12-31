@@ -1,4 +1,4 @@
-"""手机上点“重启”。ComfyUI 带着 75 退出，Start_ComfyUI.bat 看到 75 就再启动一次。"""
+"""手机上点“重启”。ComfyUI 带着 75 退出，start_comfyui.bat 看到 75 就再启动一次。"""
 import asyncio
 import logging
 import os

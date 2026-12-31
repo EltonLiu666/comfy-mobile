@@ -1,6 +1,6 @@
 """电脑上启动后，自动打开的是手机出图页，不是 ComfyUI 的空白画布。
 
-只管用 Start_ComfyUI.bat 启动的；自己手动启动 ComfyUI 的，还是照原来的样子。
+只管用 start_comfyui.bat 启动的；自己手动启动 ComfyUI 的，还是照原来的样子。
 开机自启和手机上点重启时带了 --disable-auto-launch，本来就不弹，这里也不弹。
 """
 import asyncio

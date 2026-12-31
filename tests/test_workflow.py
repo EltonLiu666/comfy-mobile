@@ -1,0 +1,132 @@
+"""出图和修复的工作流：直接在浏览器里调用 workflow.js，不点页面。"""
+import itertools
+
+import pytest
+
+from fake_comfyui import ALPHA, BRAVO, CHECKPOINT
+
+BASE = {"ckpt": CHECKPOINT, "lora": ALPHA, "character": "alpha, 1girl, solo, black hair", "strength": 0.8,
+        "scene": "smile, street", "negative": "lowres, nsfw"}
+BRAVO_ROLE = {"lora": BRAVO, "outfit": "", "character": "bravo, 1girl", "strength": 0.6, "edited": False}
+WORDS_ONLY = {"lora": "", "outfit": "", "character": "1boy, tall", "strength": 0.6, "edited": False}
+BOX = {"x": 100, "y": 100, "w": 300, "h": 300, "width": 832, "height": 1216, "power": 1}
+
+
+@pytest.fixture
+def workflow(open_phone):
+    page = open_phone(everything=False).page
+
+    def call(code, *args):
+        return page.evaluate(f"async (args) => {{ const w = await import('/m/js/workflow.js'); return ({code})(w, ...args); }}", list(args))
+    return call
+
+
+@pytest.fixture
+def build(workflow):
+    return lambda **params: workflow("(w, p) => w.buildWorkflow({ ...w.DEFAULTS, ...w.upgrade(p) }, 7)", {**BASE, **params})
+
+
+def nodes(graph, kind):
+    return [n for n in graph.values() if n["class_type"] == kind]
+
+
+def check_links(graph):
+    """每条线都要接到存在的节点，而且不能绕成圈。"""
+    links = {i: [v[0] for v in n["inputs"].values() if isinstance(v, list)] for i, n in graph.items()}
+    for i, targets in links.items():
+        assert all(t in graph for t in targets), f"节点 {i} 接到了不存在的节点"
+
+    def walk(i, path=()):
+        assert i not in path, "工作流绕成圈了"
+        for t in links[i]:
+            walk(t, (*path, i))
+    for i in graph:
+        walk(i)
+
+
+def slots(graph):
+    """分开画时，从左到右每个位置的词。"""
+    placed = [n["inputs"] for n in nodes(graph, "MaskComposite")]
+    text = {}
+    for n in nodes(graph, "ConditioningSetMask"):
+        mask = graph[n["inputs"]["mask"][0]]["inputs"]
+        text[mask["x"]] = graph[n["inputs"]["conditioning"][0]]["inputs"]["text"]
+    assert len(placed) == len(text)
+    return [text[x] for x in sorted(text)]
+
+
+@pytest.mark.parametrize("size", ["832x1216", "1024x1024", "1216x832"])
+@pytest.mark.parametrize("others", range(4))
+def test_every_combination_is_a_valid_graph(build, size, others):
+    roles = [BRAVO_ROLE, WORDS_ONLY, BRAVO_ROLE][:others]
+    for apart, hires in itertools.product([True, False], repeat=2):
+        check_links(build(size=size, others=roles, apart=apart, hires=hires))
+
+
+def test_single_character_uses_only_its_own_lora(build):
+    graph = build()
+    assert [n["inputs"]["lora_name"] for n in nodes(graph, "LoraLoader")] == [ALPHA]
+    assert "alpha" in graph["3"]["inputs"]["text"] and "smile" in graph["3"]["inputs"]["text"]
+    assert not nodes(graph, "ConditioningSetMask")
+
+
+def test_built_in_character_ignores_the_selected_lora(build):
+    assert not nodes(build(source="known"), "LoraLoader")
+
+
+def test_characters_follow_the_chosen_order(build):
+    graph = build(others=[BRAVO_ROLE, WORDS_ONLY], order=[2, 0, 1])
+    assert [s.split(", ")[0] for s in slots(graph)] == ["1boy", "alpha", "bravo"]
+
+
+def test_people_are_counted_and_solo_is_removed(build):
+    text = build(others=[BRAVO_ROLE, WORDS_ONLY])["3"]["inputs"]["text"]
+    assert text.startswith("2girls, 1boy") and "solo" not in text
+
+
+def test_the_same_lora_is_loaded_once(build):
+    assert len(nodes(build(others=[BRAVO_ROLE, WORDS_ONLY, BRAVO_ROLE]), "LoraLoader")) == 2
+
+
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_masks_cover_the_whole_picture(build, count):
+    graph = build(size="1216x832", others=[BRAVO_ROLE] * (count - 1))
+    spans = sorted((n["inputs"]["x"], graph[graph[n["inputs"]["source"][0]]["inputs"]["mask"][0]]["inputs"]["width"])
+                   for n in nodes(graph, "MaskComposite"))
+    assert spans[0][0] == 0 and sum(spans[-1]) == 1216
+    assert all(a[0] + a[1] > b[0] for a, b in zip(spans, spans[1:])), "两个人中间有空隙"
+
+
+@pytest.mark.parametrize("side, order, apart", [("left", [1, 0], True), ("right", [0, 1], True), ("none", [0, 1], False), (None, [0, 1], False)])
+def test_old_two_person_images_are_converted(workflow, side, order, apart):
+    old = {**BASE, "lora2": BRAVO, "character2": "bravo, 1girl", "strength2": 0.55, "outfit2": "原装"}
+    if side:
+        old["side2"] = side
+    new = workflow("(w, p) => w.upgrade(p)", old)
+    assert (new["order"], new["apart"]) == (order, apart)
+    assert new["others"][0]["lora"] == BRAVO and new["others"][0]["strength"] == 0.55
+    assert "lora2" not in new
+
+
+def test_broken_saved_settings_are_repaired(workflow):
+    new = workflow("(w, p) => w.upgrade(p)", {"others": [BRAVO_ROLE] * 9, "order": [0, 0, 9]})
+    assert len(new["others"]) == 3 and new["order"] == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("kind", ["face", "hair", "hand", "body", "leg", "back", "whole"])
+def test_every_kind_of_repair_is_a_valid_graph(workflow, kind):
+    for power in range(3):
+        graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
+                         {**BASE, "others": [BRAVO_ROLE]}, {**BOX, "kind": kind, "who": 1, "power": power})
+        check_links(graph)
+
+
+def test_repair_uses_the_chosen_character(workflow):
+    graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
+                     {**BASE, "others": [BRAVO_ROLE]}, {**BOX, "kind": "face", "who": 1})
+    assert [n["inputs"]["lora_name"] for n in nodes(graph, "LoraLoader")] == [BRAVO]
+
+
+def test_repairing_the_background_uses_no_lora(workflow):
+    graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)", BASE, {**BOX, "kind": "back", "who": 0})
+    assert not nodes(graph, "LoraLoader")
