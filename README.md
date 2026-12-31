@@ -344,3 +344,7 @@ https://电脑名.local:8443/m
 - [ComfyUI](https://github.com/comfyanonymous/ComfyUI)：真正负责画图的程序
 - [TIPO-500M-ft](https://huggingface.co/KBlueLeaf/TIPO-500M-ft)：智能润色用的小模型，只用 CPU，不占显存
 - [character_select_stand_alone_app](https://github.com/mirabarukaso/character_select_stand_alone_app)：内置角色的名单，MIT 许可，全文在 `comfy_mobile/web/data/characters.LICENSE.txt`
+
+## 许可
+
+本项目采用 [MIT License](LICENSE)。
