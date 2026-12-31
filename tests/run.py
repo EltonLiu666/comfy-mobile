@@ -24,6 +24,8 @@ def install():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")   # 英文 Windows 默认打印不了中文
     install()
     import pytest
     sys.exit(pytest.main(["-q", "-p", "no:cacheprovider", "--rootdir", HERE, HERE, *sys.argv[1:]]))
