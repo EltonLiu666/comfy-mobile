@@ -184,10 +184,24 @@
 
     <!-- ===== 第三页：提示词库（js/library.js）===== -->
     <section class="lib" aria-label="提示词库">
-      <p class="hint" id="noEntries" hidden>还没有内容。点“添加”，把常用的提示词存进来。</p>
-      <ol class="entries" id="entries"></ol>
-      <button type="button" class="free" id="entryAdd">添加</button>
-      <p class="hint">“粘贴”会接在“画面”的后面。内容只存在这台手机里。</p>
+      <div class="choices" id="libTab" role="radiogroup" aria-label="看哪一种">
+        <label><input type="radio" name="libTab" value="mine" checked>常用</label>
+        <label><input type="radio" name="libTab" value="past">最近使用</label>
+      </div>
+      <!-- 常用：自己存的 -->
+      <div id="libMine">
+        <p class="hint" id="noEntries" hidden>还没有内容。点“添加”，把常用的提示词存进来。</p>
+        <ol class="entries" id="entries"></ol>
+        <button type="button" class="free" id="entryAdd">添加</button>
+        <p class="hint">“粘贴到”会接在原有内容的后面。内容只存在这台手机里。</p>
+      </div>
+      <!-- 最近使用：出图时自动记的（js/history.js） -->
+      <div id="libPast" hidden>
+        <p class="hint" id="noPast">还没有记录。出过图以后，用过的提示词会出现在这里。</p>
+        <ol class="past" id="past"></ol>
+        <button type="button" class="free" id="pastClear">清空记录</button>
+        <p class="hint">自动保留最近 20 条，只存在这台手机里。导入会换掉现在的提示词和角色，画幅、数量等设置不变；导入前的内容也会记在这里。</p>
+      </div>
     </section>
   </main>
 
@@ -291,6 +305,29 @@
       <label class="field"><span class="name">内容</span><textarea id="entryText" rows="6" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="用英文逗号隔开"></textarea></label>
       <button type="button" class="free danger" id="entryRemove">删除这条</button>
     </div>
+  </dialog>
+
+  <!-- ==================== 弹窗：最近使用的一条（js/history.js） ==================== -->
+  <dialog id="pastItem" class="editor" tabindex="-1" aria-labelledby="pastName">
+    <header>
+      <button type="button" id="pastClose">返回</button>
+      <b id="pastName"></b>
+      <button type="button" id="pastUse">导入</button>
+    </header>
+    <div class="scroll">
+      <p class="hint" id="pastTime"></p>
+      <!-- 画面、负面、每个角色各一段，由 JS 填 -->
+      <div id="pastParts"></div>
+      <button type="button" class="free danger" id="pastRemove">删除这条</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== 弹窗：提示词库的内容粘贴到哪里 ==================== -->
+  <dialog id="paster" class="sheet" tabindex="-1" aria-labelledby="pasterName">
+    <b id="pasterName">粘贴到</b>
+    <!-- 画面、负面、每个角色各一个按钮，由 JS 填 -->
+    <div id="pasteTo"></div>
+    <button type="button" id="pasteCancel">取消</button>
   </dialog>
 
   <!-- ==================== 弹窗：设置 ==================== -->

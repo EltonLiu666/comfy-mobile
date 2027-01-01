@@ -526,7 +526,12 @@ export function buildFix(p, name, b, seed) {
 
 // 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”“不要：”，没写这些就整段当角色词。
 // 一个 LoRA 有几套衣服时，每套前面单独一行写 [名字]
+// 另外认一行“名称：”，是 LoRA 在页面上显示的名字，不算提示词
+const TITLE = /^[ \t\uFEFF]*(?:显示名称|名称|名字)[ \t]*[:：][ \t]*(.*?)[ \t]*\r?$/m;
+export const noteTitle = (text) => (text?.match(TITLE)?.[1] ?? "").slice(0, 30);
+
 export function parseNote(text) {
+  text = text.replace(TITLE, "");
   const parts = text.split(/^[ \t\uFEFF]*[\[【]([^\]】\r\n]+)[\]】][ \t]*\r?$/m);
   const base = parseSet(parts[0]);
   const sets = [];

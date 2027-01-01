@@ -422,3 +422,82 @@ def test_chinese_input_method_digits_count_once(open_phone):
     page.evaluate("""for (const code of ["Digit2", "Numpad5"])
         document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Process", code, bubbles: true }))""")
     assert page.input_value("#code") == "25"
+
+
+# ---------- 提示词库、最近使用、LoRA 名称 ----------
+
+def test_recent_prompts_are_recorded_and_imported(open_phone):
+    phone = open_phone()
+    page = phone.page
+    page.select_option("#lora", ALPHA)
+    page.fill("#scene", "beach, sunset")
+    page.fill("#negative", "lowres")
+    phone.draw()
+    phone.draw()   # 一样的只算一条
+    page.select_option("#lora", "")
+    page.fill("#scene", "forest")
+    page.click("label:has([name=size][value='1216x832'])")
+    page.click("[data-view=lib]")
+    page.click("label:has([name=libTab][value=past])")
+    assert page.locator("#past li").count() == 1
+    assert page.locator("#past li").first.bounding_box()["height"] < 64
+    page.click("#past button")
+    assert page.locator("#pastParts p").first.inner_text() == "beach, sunset"
+    page.locator("#pastParts button").first.click()
+    page.wait_for_selector("#pastParts >> text=已复制")
+    page.click("#pastUse")
+    assert not page.is_visible("#pastItem")
+    p = phone.params()
+    assert (p["scene"], p["negative"], p["lora"], p["size"]) == ("beach, sunset", "lowres", ALPHA, "1216x832")
+    assert "alpha" in p["character"] and "time" not in p
+    # 导入前写的也留着
+    page.reload()
+    page.wait_for_selector("#go:enabled")
+    page.click("[data-view=lib]")
+    page.click("label:has([name=libTab][value=past])")
+    assert "forest" in page.locator("#past li").first.inner_text()
+    page.locator("#past button").first.click()
+    page.click("#pastRemove")
+    assert page.locator("#past li").count() == 1
+
+
+def test_only_twenty_recent_prompts_are_kept(open_phone):
+    phone = open_phone(history=[{"time": i, "scene": f"scene {i}", "negative": "", "source": "lora", "known": None, "lora": "", "outfit": "",
+                                 "character": "", "strength": 0.8, "others": [], "order": [0], "apart": True} for i in range(20)])
+    phone.page.fill("#scene", "newest")
+    phone.draw()
+    saved = phone.page.evaluate("JSON.parse(localStorage.history).map((x) => x.scene)")
+    assert len(saved) == 20 and saved[0] == "newest" and "scene 19" not in saved
+
+
+@pytest.mark.parametrize("place, box", [("画面", "#scene"), ("不想出现的内容", "#negative"), ("alpha 的角色词", "#character"), ("bravo 的角色词", "#character2")])
+def test_saved_prompt_goes_where_you_choose(open_phone, place, box):
+    phone = open_phone()
+    page = phone.page
+    page.select_option("#lora", ALPHA)
+    page.click("#roleAdd")
+    page.select_option("#roles .role select", BRAVO)
+    boxes = ["#scene", "#negative", "#character", "#character2"]
+    before = {b: page.input_value(b) for b in boxes}
+    page.click("[data-view=lib]")
+    page.locator("#entries li").first.locator("text=粘贴到").click()
+    page.locator("#pasteTo button", has_text=place).click()
+    page.click("[data-view=form]")
+    for b in boxes:
+        now = page.input_value(b)
+        assert now.startswith(before[b]) and ("black suit" in now) == (b == box)
+
+
+def test_lora_shows_the_name_from_its_txt(open_phone, monkeypatch):
+    import fake_comfyui
+    monkeypatch.setitem(fake_comfyui.NOTES, ALPHA, "\ufeff名称：小红\r\n\r\n" + fake_comfyui.NOTES[ALPHA])
+    monkeypatch.setitem(fake_comfyui.NOTES, CHARLIE, "名称：小明\n1boy, tall")
+    page = open_phone().page
+    texts = page.locator("#lora option").all_inner_texts()
+    assert "小红" in texts and "小明" in texts
+    page.select_option("#lora", CHARLIE)
+    assert page.input_value("#character") == "1boy, tall"   # 名称不能混进提示词
+    page.select_option("#lora", ALPHA)
+    assert "小红" not in page.input_value("#character")
+    page.click("#roleAdd")
+    assert page.locator("#order .chip").first.inner_text().endswith("小红")
