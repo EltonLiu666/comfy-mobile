@@ -114,14 +114,28 @@ function padOff(off) {
 // 网页不能自己弹出系统键盘，所以画一个
 function press(e) {
   const b = e.target.closest("button");
-  if (!b) return;
-  if (b.id === "back") $("code").value = $("code").value.slice(0, -1);
-  else if ($("code").value.length < 4) { $("code").value += b.textContent; entered(); }
+  if (b) put(b.id === "back" ? "" : b.textContent);
+}
+
+// 输一位数字，空的就是删一位
+function put(digit) {
+  const code = $("code");
+  if (!digit) code.value = code.value.slice(0, -1);
+  else if (code.value.length < 4) { code.value += digit; entered(); }
+}
+
+// 电脑上的键盘。整个解锁页都听着，不用先点密码框。开着中文输入法、或者小键盘的 NumLock 没开时，key 不是数字，就看按的是哪个键
+function typed(e) {
+  if (!$("gate").open || $("code").hidden || $("code").disabled || e.ctrlKey || e.metaKey || e.altKey) return;
+  const byCode = /^(Process|[０-９])$/.test(e.key) ? /^(?:Digit|Numpad)(\d)$/ : /^Numpad(\d)$/;
+  const digit = /^\d$/.test(e.key) ? e.key : e.code.match(byCode)?.[1];
+  if (!digit && e.key !== "Backspace") return;
+  e.preventDefault();
+  if (!digit || !e.repeat) put(digit);
 }
 
 async function entered() {
-  const code = $("code").value.replace(/\D/g, "").slice(0, 4);
-  $("code").value = code;
+  const code = $("code").value;
   if (code.length < 4) return;
   if (mode === "set") { first = code; return screen("again"); }
   if (mode === "again") {
@@ -159,7 +173,7 @@ export const remove = () => localStorage.removeItem("lock");
 export const hasFace = () => Boolean(read()?.face);
 
 export function start() {
-  $("code").addEventListener("input", entered);
+  document.addEventListener("keydown", typed);
   $("pad").addEventListener("click", press);
   $("gate").addEventListener("cancel", (e) => e.preventDefault());
   $("gate").addEventListener("close", () => { if (mode === "unlock" && !$("gate").open) $("gate").showModal(); });
