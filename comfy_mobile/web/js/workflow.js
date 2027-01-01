@@ -32,7 +32,8 @@ export function positivePrompt(p) {
 
 export const MOST = 4;      // 最多几个角色
 export const ENOUGH = 2;    // 超过几个就提醒效果可能不好
-const ROLE = { lora: "", outfit: "", character: "", strength: 0.65, edited: false };
+// source 是 "lora" 或 "known"（底模自带的角色，known 是 { zh, tag }，这时 lora 是空的）
+const ROLE = { source: "lora", known: null, lora: "", outfit: "", character: "", strength: 0.65, edited: false };
 
 // 以前只有“第二个人”，存的是 lora2、side2 这些。旧图和旧设置都先转成现在的样子
 export function upgrade(old) {
@@ -52,6 +53,9 @@ export function upgrade(old) {
 // 所有角色，第一个是角色 1
 export const people = (p) => [
   { lora: p.source === "known" ? "" : p.lora, character: p.character, strength: p.strength }, ...(p.others ?? [])];
+
+// 多人时靠 1girl、1boy 算人数。这个角色写了词却没写是男是女，就会少算一个
+export const uncounted = (role) => Boolean(role.character.trim()) && !/\b\d\+?(girl|boy|other)s?\b/i.test(role.character);
 
 // 多人时把各自的 1girl、1boy 合起来算人数，solo 去掉，不然模型只画一个
 export function groupPrompt(p) {

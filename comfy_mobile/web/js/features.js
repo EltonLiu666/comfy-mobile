@@ -10,7 +10,7 @@ export const LIST = [
   { id: "library", name: "提示词库", about: "保存常用提示词，并记录最近用过的 20 条，随时一键填入" },
   { id: "polish", beta: true, name: "智能润色", about: "自动补充画面细节，由你挑选后加入。首次使用需下载模型" },
   { group: "角色" },
-  { id: "known", name: "内置角色", about: "搜索模型自带的角色，无需 LoRA", used: (p) => p.source === "known" },
+  { id: "known", name: "内置角色", about: "搜索模型自带的角色，无需 LoRA", used: (p) => p.source === "known" || p.others?.some((r) => r.source === "known") },
   { id: "pair", name: "多人同框", about: "最多 4 个角色，分别设定 LoRA、服装和站位", reset: ["others", "order", "apart"], used: (p) => p.others.length > 0 },
   { group: "生成" },
   { id: "size", name: "画幅选择", about: "支持竖图、方图和横图。关闭时为竖图", reset: ["size"], used: (p, d) => p.size !== d.size },

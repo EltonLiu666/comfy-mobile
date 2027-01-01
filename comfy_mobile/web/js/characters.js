@@ -32,3 +32,44 @@ export function search(text, max = 40) {
 
 // ComfyUI 里普通括号是“加重”，角色名里的要写成 \( \)
 export const escapeTag = (tag) => tag.replace(/[()]/g, "\\$&");
+
+const line = (text) => Object.assign(document.createElement("p"), { textContent: text });
+
+// 一个搜索框 input 和它的结果 box。use 里给 recent()（最近用过的）和 pick(选中的)。返回打开名单的函数
+export function finder(input, box, use) {
+  function find() {
+    const text = input.value.trim();
+    const { hits, more } = text ? search(text) : { hits: use.recent(), more: 0 };
+    const rows = hits.map((c) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: c.zh });
+      b.append(Object.assign(document.createElement("small"), { textContent: c.tag }));
+      b.onclick = () => {
+        input.value = "";
+        box.hidden = true;
+        input.blur();
+        use.pick({ zh: c.zh, tag: c.tag });
+      };
+      return b;
+    });
+    if (text && !hits.length) rows.push(line("名单里没有。换个叫法试试，或者改用 LoRA。"));
+    if (more) rows.push(line(`还有 ${more} 个，再多输几个字。`));
+    if (!text && hits.length) rows.unshift(line("最近用过"));
+    box.replaceChildren(...rows);
+    box.scrollTop = 0;
+    box.hidden = !rows.length || (!text && document.activeElement !== input);
+  }
+  const open = () => load().then(find).catch(() => {
+    box.hidden = false;
+    box.replaceChildren(line("角色名单没读到，刷新页面再试。"));
+  });
+  input.addEventListener("input", find);
+  input.addEventListener("focus", () => {
+    open();
+    // 等键盘弹出来再滚，把搜索框放到最上面，结果才有地方显示
+    setTimeout(() => input.scrollIntoView({ block: "start" }), 300);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { input.value = ""; box.hidden = true; }
+  });
+  return open;
+}
