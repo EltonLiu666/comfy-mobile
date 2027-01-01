@@ -135,6 +135,8 @@
 
 框越小，放大的倍数越高。每次结果都不一样，不满意可以再来一次。
 
+修背景时，框里有人的话，人也会一起被重画，脸和发色可能会变。想让它自动避开人，可以下载 [birefnet.safetensors](https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors)（约 444 MB），放进 `ComfyUI_windows_portable\ComfyUI\models\background_removal`，不用重启。
+
 修完以后，如果那一块和周围接不上，打开修好的图，再点“修复”，选“逻辑重修”。它会自动框住上次修的地方，只重画边缘的一圈。
 
 设置里有一个默认关闭的 NSFW 开关，用于成人向内容的修复和润色，自己打开才生效。

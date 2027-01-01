@@ -181,3 +181,23 @@ def test_face_and_hair_are_repaired_together(workflow):
                      {**BOX, "kind": "face", "who": 0})
     text = graph["3"]["inputs"]["text"]
     assert all(w in text for w in ("silver hair", "bangs", "yellow eyes", "smile", "detailed hair")) and "dress" not in text
+
+
+def test_background_repair_keeps_people_when_it_can_find_them(workflow):
+    build = "(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)"
+    plain = workflow(build, BASE, {**BOX, "kind": "back", "who": 0, "cutout": ""})
+    assert not nodes(plain, "RemoveBackground")
+    graph = workflow(build, BASE, {**BOX, "kind": "back", "who": 0, "cutout": "birefnet.safetensors"})
+    check_links(graph)
+    assert nodes(graph, "LoadBackgroundRemovalModel")[0]["inputs"]["bg_removal_name"] == "birefnet.safetensors"
+    # 重画和贴回原图都要避开人
+    keep = next(i for i, n in graph.items() if n["class_type"] == "InvertMask")
+    noise, paste = nodes(graph, "SetLatentNoiseMask")[0], nodes(graph, "ImageCompositeMasked")[0]
+    assert noise["inputs"]["mask"] == [keep, 0]
+    assert graph[paste["inputs"]["mask"][0]]["inputs"]["source"] == [keep, 0]
+    # 别的部位不受影响
+    assert not nodes(workflow(build, BASE, {**BOX, "kind": "body", "who": 0, "cutout": "birefnet.safetensors"}), "RemoveBackground")
+    # 再做逻辑重修时，还能找回这次的框
+    box = workflow("(w, g) => { const r = (w.previousBox ?? w.previousRepair)(g); return r.box ?? r; }", graph)
+    old = workflow("(w, g) => { const r = (w.previousBox ?? w.previousRepair)(g); return r.box ?? r; }", plain)
+    assert box == old

@@ -520,8 +520,24 @@ export function buildFix(p, name, b, seed) {
     if (privateLogic(b)) logicMask(g, b, a);
     else ringMask(g, b, a);
   }
+  if (b.kind === "back" && b.cutout) keepPeople(g, b, a);
   if (lora) g[2] = { class_type: "LoraLoader", inputs: { model: ["1", 0], clip: ["1", 1], lora_name: lora, strength_model: power, strength_clip: power } };
   return g;
+}
+
+// 修背景时把人遮住：先在整张图上认出人，往外留几个像素，剩下的才是能重画的地方。
+// 重画和贴回原图都用它，所以人用的是原图的像素。b.cutout 是认人用的模型，没有就不遮
+function keepPeople(g, b, a) {
+  const room = Math.round(4 * Math.max(1, Math.min(b.width, b.height) / 832));
+  g[90] = { class_type: "LoadBackgroundRemovalModel", inputs: { bg_removal_name: b.cutout } };
+  g[91] = { class_type: "RemoveBackground", inputs: { bg_removal_model: ["90", 0], image: ["60", 0], resolution: 1024 } };
+  g[92] = { class_type: "GrowMask", inputs: { mask: ["91", 0], expand: room, tapered_corners: true } };
+  g[93] = { class_type: "CropMask", inputs: { mask: ["92", 0], x: a.x, y: a.y, width: a.w, height: a.h } };
+  g[94] = { class_type: "InvertMask", inputs: { mask: ["93", 0] } };
+  g[95] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["63", 0], mask: ["94", 0] } };
+  g[64].inputs.latent_image = ["95", 0];
+  g[96] = { class_type: "MaskComposite", inputs: { destination: ["68", 0], source: ["94", 0], x: 0, y: 0, operation: "multiply" } };
+  g[69].inputs.mask = ["96", 0];
 }
 
 // 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”“不要：”，没写这些就整段当角色词。

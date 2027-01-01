@@ -634,6 +634,7 @@ face.start({
 $("face").onclick = async () => {
   const shot = current;
   face.open(shot);
+  api.cutout().then(face.setCutout);   // 每次都问，刚放进去的模型马上能用
   // 图里存着工作流，读出来就知道上次修的是哪一块
   try { face.found(shot, previousBox(readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer()))); } catch { /* 读不到就自己框 */ }
 };

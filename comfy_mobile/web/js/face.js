@@ -26,6 +26,7 @@ let manual = null;   // 手动选的角色，-1 是不选；null 是按框的位
 let previous = null; // 这张图上次修的框
 let privateManual = -1;   // 私处修复默认不选角色
 let powers = { normal: 1, private: 1 };   // 常规修复和私处修复各记各的档位
+let cutout = "";     // 认人用的模型，有它修背景时就不会动到人
 let drag = null;     // 手指正在做什么
 
 const full = () => ({ W: $("big").naturalWidth, H: $("big").naturalHeight });
@@ -111,8 +112,12 @@ function options() {
   if (on("nsfw")) all.nsfw = true;
   if (whole()) return all;
   if (privateLogic()) all.logicFrom = "private";
+  if (all.kind === "back") all.cutout = cutout;
   return { ...all, ...Object.fromEntries(["x", "y", "w", "h"].map((k) => [k, Math.floor(box[k])])), who: whoNow() };
 }
+
+const backHint = (times) => (cutout ? "人会自动避开，只重画背景，可以放心框大一点"
+  : `${times < 1.3 ? "" : `会放大 ${times.toFixed(1)} 倍重画，`}框里有人的话也会被改到，框的时候避开人`) + "。拖角改大小，拖中间移动";
 
 function hint() {
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
@@ -125,6 +130,7 @@ function hint() {
     const tier = privateTier(o);
     return tier.name + "：" + tier.about + "。强度 " + tier.denoise + "，不加载 LoRA。拖角改大小，拖中间移动";
   }
+  if (o.kind === "back") return backHint(times);
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
 }
 
@@ -189,6 +195,8 @@ export function open(target) {
   $("facePanel").hidden = false;
   pick();
 }
+
+export function setCutout(name) { cutout = name; draw(); }
 
 export function close() {
   shot = box = drag = previous = null;
