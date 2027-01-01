@@ -13,7 +13,7 @@ import * as polish from "./polish.js";
 import * as roles from "./roles.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
-import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, upgrade } from "./workflow.js";
+import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, triggers, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -613,7 +613,8 @@ face.start({
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
     const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.who === -1 || privateFix(b) ? [] : [people(used)[b.who].lora];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
-    if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
+    if (lost) return `电脑上找不到这张图用的 LoRA：${lost}。${b.kind === "whole" ? "" : "角色选“不选”就能修，只是不用它"}`;
+    b.trigger = triggers(notes[people(used)[b.who]?.lora]);
     try {
       const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params, taskName(used, ["修复", REPAIR[b.kind]].filter(Boolean).join(" ")));
       if (!jobs.length) total = done = 0;
@@ -637,8 +638,10 @@ $("face").onclick = async () => {
   face.open(shot);
   api.cutout().then(face.setCutout);   // 每次都问，刚放进去的模型马上能用
   // 图里存着工作流，读出来就知道上次修的是哪一块
-  try { face.found(shot, previousBox(readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer()))); } catch { /* 读不到就自己框 */ }
+  try { face.found(shot, previousBox(await promptOf(shot))); } catch { /* 读不到就自己框 */ }
 };
+
+const promptOf = async (shot) => readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer());
 
 // ComfyUI 把工作流存在 PNG 的 tEXt 块里，名字叫 prompt
 function readPrompt(buffer) {
@@ -1156,8 +1159,14 @@ function takeOver(next, what) {
   turnTo("form");
 }
 $("reuse").onclick = () => {
-  takeOver({ ...DEFAULTS, ...upgrade(current.params), count: 1, lock: true }, "这张图");
+  const shot = current;
+  takeOver({ ...DEFAULTS, ...upgrade(shot.params), count: 1, lock: true }, "这张图");
   $("viewer").close();
+  // 修复是在成图上改的，参数里只有原来那张怎么画，所以要说清楚
+  promptOf(shot).then((graph) => {
+    if (!Object.values(graph ?? {}).some((n) => n.class_type === "LoadImage" && /\[output\]$/.test(n.inputs.image))) return;
+    notice([$("notice").textContent, "这张图修复过，复用的是修复前的参数，出来的图不带修复。想接着改这一张，请打开它再点“修复”。"].filter(Boolean).join(" "));
+  }).catch(() => {});
 };
 const choicesHas = (id, v) => [...$(id).options].some((o) => o.value === v);
 

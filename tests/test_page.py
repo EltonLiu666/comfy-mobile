@@ -597,3 +597,41 @@ def test_repair_panel_sits_beside_the_picture_on_a_wide_screen(open_phone, old_i
     assert not page.is_visible("#faceTuck")
     page.click("#faceCancel")
     assert page.is_visible("#viewActions")
+
+
+# ---------- 修过的图、缺 LoRA 的图 ----------
+
+def test_reusing_a_repaired_image_says_the_repair_is_not_included(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#reuse")
+    page.wait_for_timeout(400)
+    assert "修复过" not in page.inner_text("#notice"), "没修过的图不用提"
+    server.save_picture({"60": {"class_type": "LoadImage", "inputs": {"image": "mobile/img_00001_.png [output]"}}})
+    phone.open()
+    phone.open_first_image()
+    page.click("#reuse")
+    page.wait_for_function("document.querySelector('#notice').textContent.includes('不带修复')")
+
+
+def test_repair_without_the_lora_tells_what_to_do(open_phone, server):
+    server.images.append({"name": "img_00001_.png", "time": 1, "params": {
+        "source": "lora", "lora": "someone_else.safetensors", "character": "foo, 1girl", "scene": "street", "negative": "", "strength": 0.8,
+        "ckpt": "not_here.safetensors", "size": "832x1216", "steps": 24, "cfg": 5, "seed": 3}})
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#face")
+    page.wait_for_timeout(200)
+    spot = page.locator("#faceStage").bounding_box()
+    page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+    page.click("#faceFixGo")
+    page.wait_for_selector("#faceText >> text=不选")
+    assert not server.prompts
+    page.locator("#faceWho label", has_text="不选").click()
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    graph = server.prompts[-1]["prompt"].values()
+    assert not [n for n in graph if n["class_type"] == "LoraLoader"]
+    assert [n["inputs"]["ckpt_name"] for n in graph if n["class_type"] == "CheckpointLoaderSimple"] != ["not_here.safetensors"]

@@ -385,7 +385,7 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
   .face.tucked :is(#faceMode, #faceLocal, #faceWho, #facePower, #facePeek) { display: none; }
   .face.tucked .face-info { min-height: 0; }
   .face.tucked #faceSum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .face.tucked .hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .face.tucked .hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 }
 /* 宽屏：面板放到右边，图片占左边整块 */
 @media (min-width: 900px) {
