@@ -257,6 +257,8 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .chips label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 /* 修复 */
+#face { grid-auto-flow: column; justify-content: center; gap: 4px; }
+#face em { color: var(--violet); font-size: 11px; font-style: normal; font-weight: 600; }
 .face { padding: 10px 16px 0; background: var(--sheet); border-top: 1px solid var(--line); }
 .face .hint { margin: 0; flex: 1; }
 .face-info { display: flex; align-items: center; gap: 12px; min-height: 80px; }
