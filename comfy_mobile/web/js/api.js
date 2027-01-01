@@ -36,6 +36,8 @@ export async function options(node, input) {
   return Array.isArray(info[0]) ? info[0] : info[1]?.options ?? [];
 }
 export const images = () => json("/m/api/images", { cache: "no-store" });
+// 认人用的抠图模型，修背景时用。没装或者 ComfyUI 太旧就返回空
+export const cutout = () => options("LoadBackgroundRemovalModel", "bg_removal_name").then((all) => all.find((n) => /birefnet/i.test(n)) ?? all[0] ?? "").catch(() => "");
 export const notes = () => json("/m/api/notes", { cache: "no-store" });
 export const history = (id) => json(`/history/${id}`);
 

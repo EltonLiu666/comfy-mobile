@@ -1,8 +1,10 @@
 """在线更新：装坏了要能退回，不能碰密钥。"""
+import asyncio
 import importlib.util
 import io
 import json
 import shutil
+import threading
 import zipfile
 
 import pytest
@@ -93,3 +95,83 @@ def test_failure_halfway_restores_the_old_version(installed):
     with pytest.raises(Exception):
         install(installed, raw)
     assert contents(installed.folder) == before
+
+
+# ---------- 电脑自己查新版 ----------
+
+def watch(module, answers, rounds):
+    """让它连着查几次，返回告诉过页面哪些版本、每次之前等了多久。answers 是每次查到的版本，None 是没网。"""
+    told, waits, answers = [], [], iter(answers)
+
+    def get(*args):
+        version = next(answers)
+        if version is None:
+            raise OSError("no network")
+        return json.dumps({"version": version, "history": [{"version": version, "date": "", "notes": ["x"]}]}).encode()
+
+    async def tell(news):
+        told.append(news["latest"])
+
+    async def pause(seconds):
+        waits.append(seconds)
+        if len(waits) > rounds:
+            raise asyncio.CancelledError
+
+    module._get, module.tell, module._pause = get, tell, pause
+
+    async def run():
+        try:
+            await module._watch()
+        except asyncio.CancelledError:
+            pass
+
+    thread = threading.Thread(target=lambda: asyncio.run(run()))   # Playwright 占着主线程的事件循环
+    thread.start()
+    thread.join(20)
+    return told, waits
+
+
+def test_computer_checks_after_starting_and_every_hour(installed):
+    told, waits = watch(installed, ["1.0.0", "1.0.2", "1.0.2", "1.0.3"], 4)
+    assert told == ["1.0.2", "1.0.3"], "每个新版只说一次"
+    assert waits[0] < 60 and set(waits[1:]) == {3600}
+
+
+def test_no_network_is_tried_again_sooner(installed):
+    told, waits = watch(installed, [None, "1.0.2"], 2)
+    assert told == ["1.0.2"] and waits[1] < 3600
+
+
+def test_opening_the_page_checks_at_once_but_not_every_time(installed):
+    asked = []
+
+    def get(*args):
+        asked.append(1)
+        return json.dumps({"version": "1.0.0", "history": []}).encode()
+
+    installed._get, installed.FIRST = get, 1000
+
+    async def run():
+        job = asyncio.create_task(installed._watch())
+        for _ in range(3):   # 连着刷新三次
+            await installed.version(None)
+            await asyncio.sleep(0.3)
+        job.cancel()
+
+    thread = threading.Thread(target=lambda: asyncio.run(run()))
+    thread.start()
+    thread.join(20)
+    assert len(asked) == 1
+
+
+def test_development_version_never_checks(installed):
+    info = json.loads((installed.folder / "version.json").read_text(encoding="utf-8"))
+    (installed.folder / "version.json").write_text(json.dumps({**info, "version": "1.1.0-dev"}), encoding="utf-8")
+    assert watch(installed, [], 2)[0] == []
+
+
+def test_installing_forgets_the_found_version(installed):
+    watch(installed, [NEW], 1)
+    assert installed._found["latest"] == NEW
+    assert install(installed, package(installed))["state"] == "ok"
+    assert installed._found is None

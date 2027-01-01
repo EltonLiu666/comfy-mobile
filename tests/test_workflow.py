@@ -181,3 +181,61 @@ def test_face_and_hair_are_repaired_together(workflow):
                      {**BOX, "kind": "face", "who": 0})
     text = graph["3"]["inputs"]["text"]
     assert all(w in text for w in ("silver hair", "bangs", "yellow eyes", "smile", "detailed hair")) and "dress" not in text
+
+
+def test_background_repair_keeps_people_when_it_can_find_them(workflow):
+    build = "(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)"
+    plain = workflow(build, BASE, {**BOX, "kind": "back", "who": 0, "cutout": ""})
+    assert not nodes(plain, "RemoveBackground")
+    graph = workflow(build, BASE, {**BOX, "kind": "back", "who": 0, "cutout": "birefnet.safetensors"})
+    check_links(graph)
+    assert nodes(graph, "LoadBackgroundRemovalModel")[0]["inputs"]["bg_removal_name"] == "birefnet.safetensors"
+    # 重画和贴回原图都要避开人
+    keep = next(i for i, n in graph.items() if n["class_type"] == "InvertMask")
+    noise, paste = nodes(graph, "SetLatentNoiseMask")[0], nodes(graph, "ImageCompositeMasked")[0]
+    assert noise["inputs"]["mask"] == [keep, 0]
+    assert graph[paste["inputs"]["mask"][0]]["inputs"]["source"] == [keep, 0]
+    # 别的部位不受影响
+    assert not nodes(workflow(build, BASE, {**BOX, "kind": "body", "who": 0, "cutout": "birefnet.safetensors"}), "RemoveBackground")
+    # 再做逻辑重修时，还能找回这次的框
+    box = workflow("(w, g) => { const r = (w.previousBox ?? w.previousRepair)(g); return r.box ?? r; }", graph)
+    old = workflow("(w, g) => { const r = (w.previousBox ?? w.previousRepair)(g); return r.box ?? r; }", plain)
+    assert box == old
+
+
+# ---------- 修复不能只认一种写法 ----------
+
+def repair_text(workflow, kind, character, scene="", **box):
+    graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
+                     {**BASE, "character": character, "scene": scene}, {**BOX, "kind": kind, "who": 0, **box})
+    return graph["3"]["inputs"]["text"].split(", ")
+
+
+@pytest.mark.parametrize("glove, dress", [("black gloves", "white dress"), ("black_gloves", "white_dress")])
+def test_repair_reads_tags_with_spaces_or_underscores(workflow, glove, dress):
+    who = f"foo, {glove}, {dress}"
+    assert glove in repair_text(workflow, "hand", who)
+    assert dress not in repair_text(workflow, "face", who)
+    assert dress in repair_text(workflow, "body", who)
+
+
+def test_repair_does_not_leave_half_a_bracket(workflow):
+    words = repair_text(workflow, "face", "foo, (long hair, white dress:1.2), (red eyes:1.1), name \\(game\\)")
+    assert "long hair" in words and "(red eyes:1.1)" in words and "name \\(game\\)" in words
+    whole = repair_text(workflow, "face", "foo, (long hair, bangs:1.2)")
+    assert "(long hair" in whole and "bangs:1.2)" in whole, "整组都留下的，加权要保留"
+
+
+@pytest.mark.parametrize("who, eyes", [("1boy, goggles, covered eyes", False), ("1girl, covered_eyes", False), ("1girl, closed eyes", False),
+                                       ("1girl, sunglasses, eyewear on head", True), ("1girl, red eyes", True)])
+def test_face_repair_does_not_ask_for_eyes_that_are_hidden(workflow, who, eyes):
+    assert ("beautiful eyes" in repair_text(workflow, "face", who)) == eyes
+
+
+def test_clothes_and_legs_repair_keep_the_trigger_words(workflow):
+    who = "foo, foo casual, 1girl, long hair, white dress"
+    trigger = workflow("(w, t) => w.triggers(t)", "\ufeff名称：甲\r\n\r\n[一]\r\n触发词：foo, foo casual\r\n特征词：1girl\r\n\r\n[二]\r\n触发词：foo, foo swim\r\n")
+    for kind in ("body", "leg"):
+        words = repair_text(workflow, kind, who, trigger=trigger)
+        assert words[:2] == ["foo", "foo casual"] and "foo swim" not in words
+    assert "foo" not in repair_text(workflow, "body", who), "没有 txt 就不猜"

@@ -34,15 +34,15 @@
 [hidden], .off { display: none !important; }
 body { margin: 0; background: var(--snow); color: var(--ink); -webkit-tap-highlight-color: transparent; }
 /* 顶部导航栏 */
-.nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; padding: env(safe-area-inset-top) 4px 0; background: var(--snow); border-bottom: 1px solid var(--line); }
+.nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; padding: env(safe-area-inset-top) 4px 0; background: var(--snow); border-bottom: 1px solid var(--line); }
 .nav span { margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: var(--violet); color: var(--on-violet); font-size: 14px; font-weight: 700; pointer-events: none; }
-.nav button { min-height: 52px; padding: 0 11px; border: 0; background: none; color: var(--soft); font-size: 17px; }
+.nav button { min-height: 52px; padding: 0 9px; border: 0; background: none; color: var(--soft); font-size: 17px; }
 .nav [aria-pressed="true"] { color: var(--ink); font-weight: 700; }
-.nav .hide { margin-left: auto; color: var(--violet); }
-.nav .gear { display: grid; place-items: center; padding: 0 10px; color: var(--violet); }
-.nav .hide.off + .gear { margin-left: auto; }
+.nav .icon, .nav .gear, .viewer header .icon, .batch header .icon { display: grid; place-items: center; flex: none; width: 40px; padding: 0; color: var(--violet); }
+.nav .first { margin-left: auto; }
+@media (max-width: 380px) { .nav button { padding: 0 6px; font-size: 16px; } .nav .icon, .nav .gear { width: 34px; } .nav span { margin-left: 4px; padding: 1px 6px; } }
 .nav .gear { position: relative; }
-.nav .gear.dot::after { content: ""; position: absolute; top: 12px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--alarm); }
+.nav .gear.dot::after { content: ""; position: absolute; top: 11px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--alarm); }
 /* 设置页 */
 .settings .fill { border: 0; background: var(--violet); color: var(--on-violet); font-weight: 700; }
 .settings #updateGo:disabled { opacity: .45; }
@@ -189,7 +189,8 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 /* 弹窗：大图。.actions 是底下那排按钮 */
 .viewer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--snow); color: var(--ink); }
 .viewer[open] { display: flex; flex-direction: column; }
-.viewer img { flex: 1; min-height: 0; width: 100%; object-fit: contain; touch-action: pinch-zoom; }
+.viewer img { flex: 1; min-height: 0; width: 100%; object-fit: contain; touch-action: none; transform-origin: 0 0; }
+.zoom-back { position: absolute; z-index: 2; left: 50%; top: calc(env(safe-area-inset-top) + 58px); transform: translateX(-50%); min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: rgb(10 14 34 / .7); color: #fff; font-size: 14px; }
 .viewer img.glide { transition: transform .16s ease-out; }
 @media (prefers-reduced-motion: reduce) { .viewer img.glide { transition: none; } }
 .actions { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
@@ -204,6 +205,7 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .batch[open] { display: flex; flex-direction: column; }
 .batch header, .viewer header { display: flex; align-items: center; justify-content: space-between; padding: env(safe-area-inset-top) 4px 0 16px; }
 .viewer header { padding-left: 4px; }
+.viewer header #close { margin-right: auto; }
 .batch header button, .viewer header button { min-height: 52px; padding: 0 12px; border: 0; background: none; color: var(--violet); }
 /* 滚动交给外层：格子自己滚的话，图一多每行会被压扁 */
 .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -272,7 +274,9 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 #face { grid-auto-flow: column; justify-content: center; gap: 4px; }
 #face em { color: var(--violet); font-size: 11px; font-style: normal; font-weight: 600; }
 .face { padding: 10px 16px 0; background: var(--sheet); border-top: 1px solid var(--line); }
-.face .hint { margin: 0; flex: 1; }
+.face .hint { margin: 0; }
+.face-words { flex: 1; min-width: 0; }
+#faceSum { display: none; font-size: 14px; }
 .face-info { display: flex; align-items: center; gap: 12px; min-height: 80px; }
 .face-info canvas { width: 72px; height: 72px; border-radius: 8px; background: var(--snow); }
 .face .choices { margin-bottom: 6px; }
@@ -292,6 +296,8 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .face-box i:nth-child(n + 3) { top: 100%; }
 .viewer { overflow: hidden; }
 .viewer .face, .viewer .actions, .viewer header { position: relative; z-index: 1; }
+.viewer header, .viewer #viewActions, .viewer .tip { background: var(--snow); }   /* 图片放大后从底下过，不能透出来 */
+.viewer .tip { position: relative; z-index: 1; }
 
 /* 从下面弹出来的选项 */
 .sheet { width: 100%; max-width: 560px; margin: auto auto 0; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); border: 0; border-radius: 18px 18px 0 0; background: var(--sheet); color: var(--ink); text-align: center; }
@@ -375,3 +381,21 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
   main { max-width: 720px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* 修复面板让出地方给图片。窄屏：可以收起来，只剩一句说明和底下的按钮 */
+.face .actions button { padding: 0 6px; }
+.face #faceFixGo { flex: 1.5; }
+@media (max-width: 899px) {
+  .face.tucked :is(#faceMode, #faceLocal, #faceWho, #facePower, #facePeek) { display: none; }
+  .face.tucked .face-info { min-height: 0; }
+  .face.tucked #faceSum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .face.tucked .hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+}
+/* 宽屏：面板放到右边，图片占左边整块 */
+@media (min-width: 900px) {
+  #faceTuck { display: none; }
+  .viewer[open]:has(#facePanel:not([hidden])) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
+  .viewer:has(#facePanel:not([hidden])) #big { grid-area: 2 / 1; height: 100%; }
+  .viewer:has(#facePanel:not([hidden])) .zoom-back { left: calc(50% - 190px); }
+  .viewer .face { grid-area: 1 / 2 / 3 / 3; overflow: auto; padding-top: 16px; border-top: 0; border-left: 1px solid var(--line); }
+}

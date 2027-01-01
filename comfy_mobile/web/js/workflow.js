@@ -23,6 +23,9 @@ export const HIRES = { scale: 1.4, steps: 26, denoise: 0.35 };
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export const tidy = (s) => s.split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean).join(", ");
 
+// 网上的词常写成 black_gloves，认词的时候当成空格，送去画的还是原来的写法
+const spaced = (w) => w.replace(/_/g, " ");
+
 export function positivePrompt(p) {
   return [tidy(p.character), tidy(p.scene)].filter(Boolean).join(", ");
 }
@@ -95,9 +98,9 @@ function splitSides(g, p, clip, alone, width, height) {
 // txt 里“不要”的词，出图时临时接在负面词后面，用户写的负面词一个字都不动
 // 画面或角色词里自己写了的就不挡，免得跟新衣服打架；负面词里本来就有的不重复加
 export function avoidWords(p) {
-  const wanted = tidy([p.scene, ...people(p).map((r) => r.character)].join(",")).toLowerCase();
+  const wanted = spaced(tidy([p.scene, ...people(p).map((r) => r.character)].join(","))).toLowerCase();
   const already = new Set(tidy(p.negative).toLowerCase().split(", "));
-  return [...new Set(tidy(p.avoid ?? "").split(", "))].filter((w) => w && !wanted.includes(w.toLowerCase()) && !already.has(w.toLowerCase())).join(", ");
+  return [...new Set(tidy(p.avoid ?? "").split(", "))].filter((w) => w && !wanted.includes(spaced(w).toLowerCase()) && !already.has(w.toLowerCase())).join(", ");
 }
 
 // 文件名带上时间，电脑上删了图，新图也不会用到旧名字
@@ -215,6 +218,15 @@ const privateLogic = (b) => b.kind === "logic" && Boolean(b.nsfw) && b.logicFrom
 // 去掉加重的括号和数字再比对，原来的写法留着
 const bare = (w) => w.toLowerCase().replace(/[()\[\]{}]/g, "").replace(/:\s*[\d.]+$/, "").replace(/_/g, " ").trim();
 
+// 一组词一起加权 (a, b:1.2)，只挑出其中几个时会剩下半个括号，连同加重的数字一起去掉
+const even = (text) => { const plain = text.replace(/\\[()]/g, ""); return plain.split("(").length === plain.split(")").length; };
+const mend = (words) => (even(words.join(", ")) ? words
+  : words.map((w) => (even(w) ? w : w.replace(/(?<!\\)[()]/g, "").replace(/:\s*[\d.]+$/, "").trim())).filter(Boolean));
+
+// 眼睛看不见的角色，修脸时不能再要“漂亮的眼睛”，不然会透过墨镜画出眼睛。推到头上、挂在脖子上的不算
+const noEyes = (words) => words.some((w) => /\b(covered eyes|closed eyes|blindfold|sunglasses)\b/i.test(spaced(w)))
+  && !words.some((w) => /\b(on head|around neck)\b/i.test(spaced(w)));
+
 // 框住的那块该写什么词
 function partWords(p, b) {
   if (privateLogic(b)) {
@@ -228,18 +240,20 @@ function partWords(p, b) {
   if (b.kind === "logic") return { text: [...positivePrompt(p).split(", "), "seamless blending", "consistent lighting"], avoid: [] };
   const own = tidy(repairer(p, b).character).split(", ").filter(Boolean);
   const scene = tidy(p.scene).split(", ").filter(Boolean);
-  const pick = (...kinds) => [...own, ...scene].filter((w) => PLAIN.test(w) || kinds.some((k) => k.test(w)));
+  const pick = (...kinds) => [...own, ...scene].filter((w) => PLAIN.test(spaced(w)) || kinds.some((k) => k.test(spaced(w))));
   const adult = Boolean(b.nsfw);
+  // LoRA 的触发词。衣服和腿要靠它认出是哪一套，单看衣服的词画不准。角色词里删掉了的就不带
+  const trigger = (b.trigger ?? []).filter((w) => own.includes(w));
   if (b.kind === "hand") return {
     text: [...pick(HANDS, ...(adult ? [LEWD_HAND] : [])), "close-up", "detailed hands", "five fingers"],
     avoid: ["bad hands", "extra fingers", "missing fingers", "fused fingers", "deformed hands", "extra hands", "extra arms"],
   };
   if (b.kind === "leg") return {
-    text: [...pick(LEGS, ...(adult ? [LEWD_LEG] : [])), "legs", "close-up", "highly detailed"],
+    text: [...trigger, ...pick(LEGS, ...(adult ? [LEWD_LEG] : [])), "legs", "close-up", "highly detailed"],
     avoid: ["bad anatomy", "bad feet", "extra legs", "fused legs", "missing legs", "extra toes", "deformed"],
   };
   if (b.kind === "body") return {
-    text: [...pick(CLOTHES, POSE, ...(adult ? [UPPER] : [])).filter((w) => !/\b(footwear|boots?|shoes?|heels|sandals|socks?)\b/i.test(w)), "close-up", "highly detailed"],
+    text: [...trigger, ...pick(CLOTHES, POSE, ...(adult ? [UPPER] : [])).filter((w) => !/\b(footwear|boots?|shoes?|heels|sandals|socks?)\b/i.test(spaced(w))), "close-up", "highly detailed"],
     avoid: ["bad anatomy", "extra arms", "extra limbs", "bad proportions", "deformed"],
   };
     // 私处修复
@@ -251,7 +265,7 @@ function partWords(p, b) {
     if (b.kind === "union") fixed.push(...(anal ? ["anal", "anus"] : ["vaginal", "pussy"]));
     const extra = [...own, ...scene].filter((w) => {
       const t = bare(w);
-      if (PLAIN.test(w) || part.extra.test(t) || /^(wet|wet skin|sweat)$/.test(t)) return true;
+      if (PLAIN.test(spaced(w)) || part.extra.test(t) || /^(wet|wet skin|sweat)$/.test(t)) return true;
       if (!CUM.test(t)) return false;
       const where = t.match(/\b(?:in|on|inside) (\w+)$/)?.[1];
       if (!where) {
@@ -286,13 +300,13 @@ function partWords(p, b) {
     };
   }
   if (b.kind === "back") return {
-    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON].some((k) => k.test(w)) || PLAIN.test(w)), "no humans", "scenery", "highly detailed"],
+    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON].some((k) => k.test(spaced(w))) || PLAIN.test(spaced(w))), "no humans", "scenery", "highly detailed"],
     avoid: ["1girl", "1boy", "people", "face", "blurry"],
   };
   // 脸和头发一起修。方框很难只框住头发，分开修的话，框到的脸没有词可用，会走样
   return {
-    text: [...own.filter((w) => HEADWEAR.test(w) || FACE.test(w) || !CLOTHES.test(w)), ...scene.filter((w) => FACE.test(w) || (adult && LEWD_FACE.test(w))), "close-up", "detailed face", "detailed eyes", "beautiful eyes", "detailed hair"],
-    avoid: ["blurry eyes", "bad eyes", "asymmetrical eyes", "empty eyes"],
+    text: [...own.filter((w) => HEADWEAR.test(spaced(w)) || FACE.test(spaced(w)) || !CLOTHES.test(spaced(w))), ...scene.filter((w) => FACE.test(spaced(w)) || (adult && LEWD_FACE.test(spaced(w)))), "close-up", "detailed face", ...(noEyes([...own, ...scene]) ? [] : ["detailed eyes", "beautiful eyes"]), "detailed hair"],
+    avoid: noEyes([...own, ...scene]) ? [] : ["blurry eyes", "bad eyes", "asymmetrical eyes", "empty eyes"],
   };
 }
 
@@ -495,7 +509,7 @@ export function buildFix(p, name, b, seed) {
   const tiles = { tile_size: 512, overlap: 64, temporal_size: 64, temporal_overlap: 8 };
   const g = {
     1: { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: p.ckpt } },
-    3: { class_type: "CLIPTextEncode", inputs: { clip, text: [...new Set(text)].join(", ") } },
+    3: { class_type: "CLIPTextEncode", inputs: { clip, text: [...new Set(mend(text))].join(", ") } },
     4: { class_type: "CLIPTextEncode", inputs: { clip, text: negative.filter(Boolean).join(", ") } },
     60: { class_type: "LoadImage", inputs: { image: `mobile/${name} [output]` } },
     61: { class_type: "ImageCrop", inputs: { image: ["60", 0], width: a.w, height: a.h, x: a.x, y: a.y } },
@@ -520,8 +534,24 @@ export function buildFix(p, name, b, seed) {
     if (privateLogic(b)) logicMask(g, b, a);
     else ringMask(g, b, a);
   }
+  if (b.kind === "back" && b.cutout) keepPeople(g, b, a);
   if (lora) g[2] = { class_type: "LoraLoader", inputs: { model: ["1", 0], clip: ["1", 1], lora_name: lora, strength_model: power, strength_clip: power } };
   return g;
+}
+
+// 修背景时把人遮住：先在整张图上认出人，往外留几个像素，剩下的才是能重画的地方。
+// 重画和贴回原图都用它，所以人用的是原图的像素。b.cutout 是认人用的模型，没有就不遮
+function keepPeople(g, b, a) {
+  const room = Math.round(4 * Math.max(1, Math.min(b.width, b.height) / 832));
+  g[90] = { class_type: "LoadBackgroundRemovalModel", inputs: { bg_removal_name: b.cutout } };
+  g[91] = { class_type: "RemoveBackground", inputs: { bg_removal_model: ["90", 0], image: ["60", 0], resolution: 1024 } };
+  g[92] = { class_type: "GrowMask", inputs: { mask: ["91", 0], expand: room, tapered_corners: true } };
+  g[93] = { class_type: "CropMask", inputs: { mask: ["92", 0], x: a.x, y: a.y, width: a.w, height: a.h } };
+  g[94] = { class_type: "InvertMask", inputs: { mask: ["93", 0] } };
+  g[95] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["63", 0], mask: ["94", 0] } };
+  g[64].inputs.latent_image = ["95", 0];
+  g[96] = { class_type: "MaskComposite", inputs: { destination: ["68", 0], source: ["94", 0], x: 0, y: 0, operation: "multiply" } };
+  g[69].inputs.mask = ["96", 0];
 }
 
 // 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”“不要：”，没写这些就整段当角色词。
@@ -541,16 +571,19 @@ export function parseNote(text) {
   }
   // 没分套的，自动分出两种换装：都去掉衣服的词，一种留头饰，一种连头饰也去掉
   if (!sets.length && base.words) {
-    const body = base.words.split(", ").filter((w) => !CLOTHES.test(w)).join(", ");
+    const body = base.words.split(", ").filter((w) => !CLOTHES.test(spaced(w))).join(", ");
     // 去掉的词同时放进“不要”，强度就能高一点，脸和发色不容易走样
     const without = (words) => [base.avoid, ...base.words.split(", ").filter((w) => !words.split(", ").includes(w))].filter(Boolean).join(", ");
     sets.push({ name: "原装", words: base.words, strength: base.strength, avoid: base.avoid });
-    const bare = body.split(", ").filter((w) => !HEADWEAR.test(w)).join(", ");
+    const bare = body.split(", ").filter((w) => !HEADWEAR.test(spaced(w))).join(", ");
     if (bare !== body) sets.push({ name: "换装 留头饰", words: body, strength: Math.min(base.strength ?? 0.8, 0.75), avoid: without(body) });
     sets.push({ name: "彻底换装", words: bare, strength: Math.min(base.strength ?? 0.8, 0.75), avoid: without(bare) });
   }
   return { ...base, sets };
 }
+
+// txt 里写的触发词，几套衣服的合在一起
+export const triggers = (text) => [...(text ?? "").matchAll(/^[ \t\uFEFF]*(?:触发词|trigger(?: words?)?)[ \t]*[:：][ \t]*(.+)$/gim)].flatMap((m) => tidy(m[1]).split(", "));
 
 function parseSet(text) {
   const get = (keys) => text.match(new RegExp(`^[ \\t\\uFEFF]*(?:${keys})[ \\t]*[:：][ \\t]*(.+)$`, "im"))?.[1].trim() ?? "";

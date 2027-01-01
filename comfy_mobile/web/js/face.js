@@ -1,6 +1,7 @@
 // 修复：局部精修是框住一块，放大重画再贴回原图；全局修复是整张重画一遍
 import { on } from "./features.js";
 import { names } from "./roles.js";
+import { scale } from "./zoom.js";
 import { fixArea, people, PRIVATE, privateTier, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,8 @@ let manual = null;   // 手动选的角色，-1 是不选；null 是按框的位
 let previous = null; // 这张图上次修的框
 let privateManual = -1;   // 私处修复默认不选角色
 let powers = { normal: 1, private: 1 };   // 常规修复和私处修复各记各的档位
+let cutout = "";     // 认人用的模型，有它修背景时就不会动到人
+let saved = null;    // 手指按下去之前的框，变成双指缩放时退回去
 let drag = null;     // 手指正在做什么
 
 const full = () => ({ W: $("big").naturalWidth, H: $("big").naturalHeight });
@@ -55,7 +58,7 @@ function between(a, b) {
 }
 
 function around(p) {
-  const { W, H } = full(), size = Math.min(W, H) * SIZES[chosen("faceWhat")];
+  const { W, H } = full(), size = Math.max(Math.min(W, H) / scale() * SIZES[chosen("faceWhat")], LEAST);   // 放大了看的时候，点一下的框也小一些
   return { x: clamp(p.x - size / 2, 0, W - size), y: clamp(p.y - size / 2, 0, H - size), w: size, h: size };
 }
 
@@ -111,8 +114,12 @@ function options() {
   if (on("nsfw")) all.nsfw = true;
   if (whole()) return all;
   if (privateLogic()) all.logicFrom = "private";
+  if (all.kind === "back") all.cutout = cutout;
   return { ...all, ...Object.fromEntries(["x", "y", "w", "h"].map((k) => [k, Math.floor(box[k])])), who: whoNow() };
 }
+
+const backHint = (times) => (cutout ? "人会自动避开，只重画背景，可以放心框大一点"
+  : `${times < 1.3 ? "" : `会放大 ${times.toFixed(1)} 倍重画，`}框里有人的话也会被改到，框的时候避开人`) + "。拖角改大小，拖中间移动";
 
 function hint() {
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
@@ -125,7 +132,24 @@ function hint() {
     const tier = privateTier(o);
     return tier.name + "：" + tier.about + "。强度 " + tier.denoise + "，不加载 LoRA。拖角改大小，拖中间移动";
   }
+  if (o.kind === "back") return backHint(times);
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
+}
+
+// 选项收起来以后，用一行字说明现在选的是什么
+function summary() {
+  const name = (id) => $(id).querySelector(":checked").closest("label").textContent.trim();
+  if (whole()) return ["全局修复", name("facePower")].join(" · ");
+  const part = document.querySelector('input[name="faceWhat"]:checked').closest("label").textContent.trim();
+  return [part, ...["faceWho", "facePower"].filter((id) => !$(id).hidden).map(name)].join(" · ");
+}
+
+// 收起或者展开选项，图片会跟着变大变小，框要重新对位
+function tuck(away) {
+  $("facePanel").classList.toggle("tucked", away);
+  $("faceTuck").textContent = away ? "展开选项" : "收起选项";
+  $("faceTuck").setAttribute("aria-expanded", String(!away));
+  requestAnimationFrame(draw);
 }
 
 function draw() {
@@ -138,6 +162,7 @@ function draw() {
   $("faceFixGo").textContent = $("faceFixGo").disabled ? "先框住要修的地方" : "开始修";
   $("faceText").textContent = hint();
   for (const input of $("faceWho").querySelectorAll("input")) input.checked = Number(input.value) === whoNow();
+  $("faceSum").textContent = summary();
   if (!local || !box) return;
   Object.assign($("faceBox").style, { left: `${box.x * s.k}px`, top: `${box.y * s.k}px`, width: `${box.w * s.k}px`, height: `${box.h * s.k}px` });
   // 旁边的小窗放大显示框住的地方，手指挡住了也看得到
@@ -187,7 +212,21 @@ export function open(target) {
   $("facePower").querySelectorAll("input")[1].checked = true;
   $("viewActions").hidden = true;
   $("facePanel").hidden = false;
+  tuck(false);   // 刚打开要先选修哪里
   pick();
+}
+
+export function setCutout(name) { cutout = name; draw(); }
+
+// 图片缩放或挪动了，框跟着对位
+export const refresh = () => draw();
+
+// 又来一根手指，是要缩放：刚才那下不算画框
+export function letGo() {
+  if (!drag) return;
+  drag = null;
+  box = saved;
+  draw();
 }
 
 export function close() {
@@ -203,6 +242,7 @@ export function start(actions) {
     if (!e.isPrimary || !$("big").naturalWidth) return;
     e.preventDefault();
     stage.setPointerCapture(e.pointerId);
+    saved = box && { ...box };
     drag = grab(e);
   });
   stage.addEventListener("pointermove", (e) => { if (drag && e.isPrimary) moved(e); });
@@ -223,6 +263,7 @@ export function start(actions) {
   $("faceWho").onclick = (e) => { if (e.target.name === "faceWho") { if (privateNow()) privateManual = Number(e.target.value); else manual = Number(e.target.value); draw(); } };
   $("big").addEventListener("load", draw);
   addEventListener("resize", draw);
+  $("faceTuck").onclick = () => tuck(!$("facePanel").classList.contains("tucked"));
   $("faceCancel").onclick = close;
   $("faceFixGo").onclick = async () => {
     $("faceFixGo").disabled = true;

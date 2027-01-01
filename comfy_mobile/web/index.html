@@ -32,7 +32,9 @@
     <button type="button" data-view="form">提示词</button>
     <button type="button" data-view="lib" data-needs="library">提示词库</button>
     <button type="button" data-view="shots">图片<span id="fresh" hidden></span></button>
-    <button type="button" class="hide" data-hide data-needs="cover">隐藏</button>
+    <!-- 右上角的图标：刷新、隐藏或锁定、设置。设了密码时隐藏会换成锁，由 JS 换 -->
+    <button type="button" class="icon first" id="reloadTop" aria-label="刷新页面"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5A8 8 0 1 0 18 17M20 5.5v6h-6"/></svg></button>
+    <button type="button" class="icon" data-hide data-needs="cover" aria-label="隐藏"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 21.5 12a11 11 0 0 1-2.3 3.4M6.4 6.5A11 11 0 0 0 2.5 12a10 10 0 0 0 14.2 5.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>
     <button type="button" class="gear" id="settingsOpen" aria-label="设置"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg></button>
   </nav>
 
@@ -221,10 +223,12 @@
   <dialog id="viewer" class="viewer" tabindex="-1" aria-label="大图">
     <header>
       <button type="button" id="close">关闭</button>
-      <button type="button" data-hide data-needs="cover">隐藏</button>
       <button type="button" id="fav" aria-pressed="false" hidden>收藏</button>
+      <button type="button" class="icon" data-hide data-needs="cover" aria-label="隐藏"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 21.5 12a11 11 0 0 1-2.3 3.4M6.4 6.5A11 11 0 0 0 2.5 12a10 10 0 0 0 14.2 5.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>
     </header>
     <img id="big" alt="放大的图片">
+    <!-- 放大以后才出现，点了回到原来大小（js/zoom.js） -->
+    <button type="button" class="zoom-back" id="zoomBack" hidden></button>
     <p class="tip" id="tip" role="status" hidden></p>
     <!-- 修复时盖在图上的一层：可以拖的框，四个 i 是四个角 -->
     <div class="fix-stage" id="faceStage" hidden><div class="face-box" id="faceBox" hidden><i></i><i></i><i></i><i></i></div></div>
@@ -235,7 +239,7 @@
         <label><input type="radio" name="faceMode" value="whole">全局修复</label>
       </div>
       <!-- 说明文字，旁边的小窗放大显示框住的地方 -->
-      <div class="face-info"><p class="hint" id="faceText" role="status"></p><canvas id="facePeek" width="216" height="216" aria-hidden="true" hidden></canvas></div>
+      <div class="face-info"><div class="face-words"><b id="faceSum"></b><p class="hint" id="faceText" role="status"></p></div><canvas id="facePeek" width="216" height="216" aria-hidden="true" hidden></canvas></div>
       <div id="faceLocal">
         <!-- 框里是什么。加部位的话，workflow.js 里也要写上对应的词 -->
         <div class="choices" id="faceWhat" role="radiogroup" aria-label="框里是什么">
@@ -263,6 +267,8 @@
         <label><input type="radio" name="facePower" value="2">重画</label>
       </div>
       <div class="actions">
+        <!-- 收起上面的选项，把地方让给图片。宽屏时面板在右边，不用收，就不显示 -->
+        <button type="button" id="faceTuck" aria-expanded="true" aria-controls="facePanel">收起选项</button>
         <button type="button" id="faceCancel">取消</button>
         <button type="button" id="faceFixGo" class="main" disabled>开始修</button>
       </div>
@@ -280,8 +286,8 @@
   <dialog id="batch" class="batch" tabindex="-1" aria-labelledby="picks">
     <header>
       <b id="picks" role="status"></b>
-      <button type="button" data-hide data-needs="cover">隐藏</button>
       <button type="button" id="all">全选</button>
+      <button type="button" class="icon" data-hide data-needs="cover" aria-label="隐藏"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 21.5 12a11 11 0 0 1-2.3 3.4M6.4 6.5A11 11 0 0 0 2.5 12a10 10 0 0 0 14.2 5.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>
     </header>
     <div class="scroll" id="gridScroll"><div class="grid" id="grid"></div></div>
     <div class="actions">

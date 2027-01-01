@@ -13,7 +13,8 @@ import * as polish from "./polish.js";
 import * as roles from "./roles.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
-import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, upgrade } from "./workflow.js";
+import * as zoom from "./zoom.js";
+import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, triggers, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -476,6 +477,7 @@ async function catchUp() {
 }
 
 function onMessage({ type, data }) {
+  if (type === "mobile_update") return update.arrived(data);   // 电脑查到了新版
   if (type === "status") {
     remaining = data.status?.exec_info?.queue_remaining ?? remaining;
     tasks.draw();
@@ -612,7 +614,8 @@ face.start({
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
     const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.who === -1 || privateFix(b) ? [] : [people(used)[b.who].lora];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
-    if (lost) return `电脑上找不到这张图用的 LoRA：${lost}`;
+    if (lost) return `电脑上找不到这张图用的 LoRA：${lost}。${b.kind === "whole" ? "" : "角色选“不选”就能修，只是不用它"}`;
+    b.trigger = triggers(notes[people(used)[b.who]?.lora]);
     try {
       const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params, taskName(used, ["修复", REPAIR[b.kind]].filter(Boolean).join(" ")));
       if (!jobs.length) total = done = 0;
@@ -634,9 +637,12 @@ face.start({
 $("face").onclick = async () => {
   const shot = current;
   face.open(shot);
+  api.cutout().then(face.setCutout);   // 每次都问，刚放进去的模型马上能用
   // 图里存着工作流，读出来就知道上次修的是哪一块
-  try { face.found(shot, previousBox(readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer()))); } catch { /* 读不到就自己框 */ }
+  try { face.found(shot, previousBox(await promptOf(shot))); } catch { /* 读不到就自己框 */ }
 };
+
+const promptOf = async (shot) => readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer());
 
 // ComfyUI 把工作流存在 PNG 的 tEXt 块里，名字叫 prompt
 function readPrompt(buffer) {
@@ -862,9 +868,9 @@ $("big").addEventListener("click", (e) => {
 });
 
 $("big").addEventListener("touchstart", (e) => {
-  const t = e.touches[0], zoomed = (visualViewport?.scale ?? 1) > 1.05;
-  if (pan) glide(0);   // 又来一根手指，是要放大
-  pan = e.touches.length > 1 || zoomed || gliding || face.active() ? null : { x: t.clientX, y: t.clientY, at: Date.now(), by: 0 };
+  const t = e.touches[0];
+  if (pan?.on) shift(0);   // 又来一根手指，是要放大
+  pan = e.touches.length > 1 || zoom.scale() > 1 || gliding || face.active() ? null : { x: t.clientX, y: t.clientY, at: Date.now(), by: 0 };
 }, { passive: true });
 $("big").addEventListener("touchmove", (e) => {
   if (!pan) return;
@@ -884,6 +890,9 @@ $("big").addEventListener("touchend", () => {
   if (quick || Math.abs(was.by) > innerWidth / 4) flip(was.by < 0 ? 1 : -1);
   else glide(0);
 });
+
+// 双指缩放。修复时选框记的是图上的位置，图片缩放、挪动后按新位置重画，框住的还是同一块
+zoom.start({ changed: face.refresh, taken: face.letGo });
 
 // 从手机上移走这些图，返回接下来该看的那张。电脑上还有原图的要记下来，免得又冒出来
 function removeShots(gone, onPc = true) {
@@ -1039,10 +1048,19 @@ $("push").onchange = async (e) => {
   drawPush(text);
 };
 
+// “隐藏”和“锁定”的图标
+const EYE = document.querySelector("[data-hide]").innerHTML;
+const LOCK = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
+
 function drawLock() {
   $("waitRow").hidden = !lock.enabled();
   $("lockWait").value = String(lock.wait());
-  for (const b of document.querySelectorAll("[data-hide]")) b.textContent = lock.enabled() ? "锁定" : "隐藏";
+  for (const b of document.querySelectorAll("[data-hide]")) {
+    if (lock.enabled() === (b.dataset.hide === "lock")) continue;   // 图标已经对了
+    b.dataset.hide = lock.enabled() ? "lock" : "";
+    b.innerHTML = lock.enabled() ? LOCK : EYE;
+    b.setAttribute("aria-label", lock.enabled() ? "锁定" : "隐藏");
+  }
   features.describe("cover", lock.enabled() ? "有人靠近时，点右上角立即锁定；双击大图只模糊，轻点恢复" : "有人靠近时，点右上角或双击大图，立即模糊屏幕，轻点恢复");
   $("secureOnly").hidden = !isSecureContext;   // 没有 https，这几样都用不了，就不摆出来
   $("lockOn").checked = lock.enabled();
@@ -1051,6 +1069,7 @@ function drawLock() {
 }
 $("lockWait").onchange = (e) => lock.setWait(Number(e.target.value));
 for (const b of document.querySelectorAll("[data-hide]")) b.onclick = () => lock.hideNow();
+$("reloadTop").onclick = () => $("reload").click();
 $("lockOn").onchange = async (e) => {
   if (e.target.checked) await lock.setup(); else lock.remove();
   drawLock();
@@ -1154,8 +1173,14 @@ function takeOver(next, what) {
   turnTo("form");
 }
 $("reuse").onclick = () => {
-  takeOver({ ...DEFAULTS, ...upgrade(current.params), count: 1, lock: true }, "这张图");
+  const shot = current;
+  takeOver({ ...DEFAULTS, ...upgrade(shot.params), count: 1, lock: true }, "这张图");
   $("viewer").close();
+  // 修复是在成图上改的，参数里只有原来那张怎么画，所以要说清楚
+  promptOf(shot).then((graph) => {
+    if (!Object.values(graph ?? {}).some((n) => n.class_type === "LoadImage" && /\[output\]$/.test(n.inputs.image))) return;
+    notice([$("notice").textContent, "这张图修复过，复用的是修复前的参数，出来的图不带修复。想接着改这一张，请打开它再点“修复”。"].filter(Boolean).join(" "));
+  }).catch(() => {});
 };
 const choicesHas = (id, v) => [...$(id).options].some((o) => o.value === v);
 

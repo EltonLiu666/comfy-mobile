@@ -161,10 +161,18 @@ async def notes(request):
     return web.json_response(result)
 
 
+async def tell_pages(news):
+    """有新版了，告诉所有开着的出图页面。ComfyUI 自己的界面不认识这个，不发给它。"""
+    for client in [c for c in PromptServer.instance.sockets if c.startswith("mobile-")]:
+        await PromptServer.instance.send("mobile_update", news, client)
+
+
 app = PromptServer.instance.app
 app.on_startup.append(https.start)
 app.on_startup.append(push.start)
 app.on_startup.append(launch.start)
+app.on_startup.append(update.start)
+update.tell = tell_pages
 app.router.add_get("/m", home)
 app.router.add_get("/m/", home)
 app.router.add_get("/m/api/images", images)

@@ -501,3 +501,275 @@ def test_lora_shows_the_name_from_its_txt(open_phone, monkeypatch):
     assert "小红" not in page.input_value("#character")
     page.click("#roleAdd")
     assert page.locator("#order .chip").first.inner_text().endswith("小红")
+
+
+# ---------- 自动发现新版本 ----------
+
+def news(version):
+    return {"state": "new", "version": "1.0.1", "latest": version, "restart": False, "news": [{"version": version, "date": "", "notes": ["something"]}]}
+
+
+@pytest.fixture
+def release(open_phone):
+    """连着一台装了 1.0.1 正式版的电脑。改 computer["found"] 就是电脑又查到了新版。"""
+    computer = {"found": None}
+    phone = open_phone()
+    phone.context.route("**/m/api/version", lambda r: r.fulfill(json={"version": "1.0.1", "restart": False, "found": computer["found"]}))
+    phone.computer = computer
+    return phone
+
+
+def test_new_version_pops_up_when_opening_the_page(release):
+    release.computer["found"] = news("1.0.2")
+    release.open()
+    release.page.wait_for_selector("#updateBox[open] >> text=v1.0.2 更新")
+
+
+def test_new_version_pops_up_while_the_page_is_open(release, server):
+    release.open()
+    release.page.wait_for_function("document.querySelector('#version').textContent.includes('1.0.1')")
+    assert not release.page.is_visible("#updateBox")
+    server.say("mobile_update", news("1.0.2"))
+    release.page.wait_for_selector("#updateBox[open] >> text=v1.0.2 更新")
+
+
+def test_not_now_only_silences_that_version(release, server):
+    page = release.page
+    release.computer["found"] = news("1.0.2")
+    release.open()
+    page.wait_for_selector("#updateBox[open]")
+    page.click("#noticeLater")
+    release.open()
+    page.wait_for_timeout(1500)
+    assert not page.is_visible("#updateBox")
+    server.say("mobile_update", news("1.0.3"))
+    page.wait_for_selector("#updateBox[open] >> text=v1.0.3 更新")
+
+
+# ---------- 修复面板给图片让地方 ----------
+
+def picture(page):
+    """图片在屏幕上实际多宽、多高（去掉四周的留白）。"""
+    page.wait_for_timeout(150)
+    stage = page.locator("#faceStage").bounding_box()
+    return stage["width"], stage["height"]
+
+
+def test_repair_options_can_be_tucked_away(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#face")
+    page.click("label:has([name=facePower][value='2'])")
+    small = picture(page)
+    spot = page.locator("#faceStage").bounding_box()
+    page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+    before = page.locator("#faceBox").bounding_box()
+    page.click("#faceTuck")
+    big = picture(page)
+    assert big[0] > small[0] * 1.2 and not page.is_visible("#facePower")
+    assert "脸和头发" in page.inner_text("#faceSum") and "重画" in page.inner_text("#faceSum")
+    # 框跟着图片一起放大，框住的还是同一块
+    after = page.locator("#faceBox").bounding_box()
+    assert after["width"] / before["width"] == pytest.approx(big[0] / small[0], rel=0.02)
+    # 收着也能重新框、直接开始修
+    spot = page.locator("#faceStage").bounding_box()
+    page.mouse.move(spot["x"] + 10, spot["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(spot["x"] + 120, spot["y"] + 100, steps=4)
+    page.mouse.up()
+    page.click("#faceTuck")
+    assert page.is_visible("#facePower") and page.inner_text("#faceTuck") == "收起选项"
+    page.click("#faceTuck")
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+
+
+def test_repair_panel_sits_beside_the_picture_on_a_wide_screen(open_phone, old_image):
+    phone = open_phone()
+    page = phone.page
+    page.set_viewport_size({"width": 1300, "height": 800})
+    phone.open_first_image()
+    page.click("#face")
+    assert picture(page)[1] > 650
+    panel, stage = page.locator("#facePanel").bounding_box(), page.locator("#faceStage").bounding_box()
+    assert panel["x"] >= stage["x"] + stage["width"] - 1 and panel["height"] > 790
+    assert not page.is_visible("#faceTuck")
+    page.click("#faceCancel")
+    assert page.is_visible("#viewActions")
+
+
+# ---------- 修过的图、缺 LoRA 的图 ----------
+
+def test_reusing_a_repaired_image_says_the_repair_is_not_included(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#reuse")
+    page.wait_for_timeout(400)
+    assert "修复过" not in page.inner_text("#notice"), "没修过的图不用提"
+    server.save_picture({"60": {"class_type": "LoadImage", "inputs": {"image": "mobile/img_00001_.png [output]"}}})
+    phone.open()
+    phone.open_first_image()
+    page.click("#reuse")
+    page.wait_for_function("document.querySelector('#notice').textContent.includes('不带修复')")
+
+
+def test_repair_without_the_lora_tells_what_to_do(open_phone, server):
+    server.images.append({"name": "img_00001_.png", "time": 1, "params": {
+        "source": "lora", "lora": "someone_else.safetensors", "character": "foo, 1girl", "scene": "street", "negative": "", "strength": 0.8,
+        "ckpt": "not_here.safetensors", "size": "832x1216", "steps": 24, "cfg": 5, "seed": 3}})
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#face")
+    page.wait_for_timeout(200)
+    spot = page.locator("#faceStage").bounding_box()
+    page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+    page.click("#faceFixGo")
+    page.wait_for_selector("#faceText >> text=不选")
+    assert not server.prompts
+    page.locator("#faceWho label", has_text="不选").click()
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    graph = server.prompts[-1]["prompt"].values()
+    assert not [n for n in graph if n["class_type"] == "LoraLoader"]
+    assert [n["inputs"]["ckpt_name"] for n in graph if n["class_type"] == "CheckpointLoaderSimple"] != ["not_here.safetensors"]
+
+
+# ---------- 大图缩放 ----------
+
+def fingers(page):
+    """两根手指：给出每一步两指的位置。"""
+    touch = page.context.new_cdp_session(page)
+    def go(*steps):
+        for i, points in enumerate(steps):
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart" if not i else "touchMove", "touchPoints": [{"x": x, "y": y, "id": n} for n, (x, y) in enumerate(points)]})
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_timeout(80)
+    return go
+
+
+def big_at(page):
+    return page.evaluate("(() => { const r = document.querySelector('#big').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+
+
+def test_pinch_zooms_only_the_picture(open_phone, server):
+    server.images += [{"name": f"img_0000{i}_.png", "time": i, "params": {"seed": i, "size": "832x1216"}} for i in (1, 2)]
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.wait_for_timeout(200)
+    shown, button, first = page.get_attribute("#big", "src"), page.locator("#close").bounding_box(), big_at(page)
+    go = fingers(page)
+    go([(150, 300), (250, 300)], [(100, 300), (300, 300)], [(50, 300), (350, 300)])
+    assert big_at(page)[2] / first[2] == pytest.approx(3, rel=0.05)
+    assert page.locator("#close").bounding_box() == button, "按钮不能跟着变大"
+    # 放大后一根手指是挪图，不会翻到下一张，也不会露出边
+    before = big_at(page)
+    go([(300, 300)], [(200, 260)], [(40, 200)])
+    now = big_at(page)
+    assert now[0] < before[0] and page.get_attribute("#big", "src") == shown
+    go([(300, 300)], [(20, 300)]); go([(300, 300)], [(20, 300)]); go([(300, 300)], [(20, 300)])
+    assert big_at(page)[0] + big_at(page)[2] >= page.viewport_size["width"] - 1
+    page.click("#zoomBack")
+    assert big_at(page) == first and not page.is_visible("#zoomBack")
+
+
+def test_repair_box_stays_on_the_same_spot_when_zooming(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#face")
+    page.click("#faceTuck")
+    page.wait_for_timeout(200)
+    s = page.locator("#faceStage").bounding_box()
+    middle = (s["x"] + s["width"] / 2, s["y"] + s["height"] / 2)
+    page.mouse.click(*middle)
+    def where():
+        """框在图上占哪一块（比例），和它在屏幕上多宽。"""
+        box, all_ = page.locator("#faceBox").bounding_box(), page.locator("#faceStage").bounding_box()
+        return [(box["x"] - all_["x"]) / all_["width"], (box["y"] - all_["y"]) / all_["height"], box["width"] / all_["width"]], box["width"]
+    spot, wide = where()
+    dot = page.locator("#faceBox i").first.bounding_box()["width"]
+    go = fingers(page)
+    x, y = middle
+    go([(x - 30, y)], [(x - 30, y), (x + 30, y)], [(x - 60, y), (x + 60, y)])   # 第一根手指先落在框里
+    spot2, wide2 = where()
+    assert spot2 == pytest.approx(spot, abs=0.004), "框住的还是同一块，双指也不会把框拖走"
+    assert wide2 / wide == pytest.approx(2, rel=0.06)
+    assert page.locator("#faceBox i").first.bounding_box()["width"] == dot, "角上的圆点不跟着变大"
+    # 展开选项，格子变小，框还在原处
+    page.click("#faceTuck")
+    page.wait_for_timeout(200)
+    assert where()[0] == pytest.approx(spot, abs=0.004)
+    page.click("#faceTuck")
+    page.wait_for_timeout(200)
+    # 放大后在框外点一下，新框按放大的倍数变小
+    s = page.locator("#viewer").bounding_box()
+    page.mouse.click(s["x"] + 20, y - 190)
+    assert where()[0][2] == pytest.approx(spot[2] / 2, rel=0.1)
+    small = where()[0]
+    page.click("#zoomBack")
+    assert where()[0] == pytest.approx(small, abs=0.004)
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    crop = next(n["inputs"] for n in server.prompts[-1]["prompt"].values() if n["class_type"] == "ImageCrop")
+    assert crop["x"] <= small[0] * 832 + 1 and crop["x"] + crop["width"] >= (small[0] + small[2]) * 832 - 1
+
+
+def test_mouse_wheel_zooms_at_the_pointer(open_phone, old_image):
+    phone = open_phone()
+    page = phone.page
+    page.set_viewport_size({"width": 1300, "height": 800})
+    phone.open_first_image()
+    page.wait_for_timeout(200)
+    first = big_at(page)
+    page.mouse.move(650, 300)
+    for _ in range(4):
+        page.mouse.wheel(0, -120)
+    page.wait_for_timeout(100)
+    now = big_at(page)
+    k = now[2] / first[2]
+    assert k > 2 and (300 - now[1]) / (300 - first[1]) == pytest.approx(k, rel=0.02)
+    page.mouse.down()
+    page.mouse.move(650, 220, steps=3)
+    page.mouse.up()
+    assert big_at(page)[1] == pytest.approx(now[1] - 80, abs=2)
+    for _ in range(8):
+        page.mouse.wheel(0, 120)
+    page.wait_for_timeout(100)
+    assert big_at(page) == first
+
+
+# ---------- 右上角的图标 ----------
+
+@pytest.mark.parametrize("width", [360, 393])
+def test_top_bar_icons_fit_and_work(open_phone, server, width):
+    phone = open_phone()
+    page = phone.page
+    page.set_viewport_size({"width": width, "height": 780})
+    page.evaluate("(() => { const f = document.querySelector('#fresh'); f.hidden = false; f.textContent = '12'; })()")
+    bar = page.evaluate("(() => { const n = document.querySelector('#nav'); return [n.scrollWidth, n.clientWidth, Math.max(...[...n.children].filter((b) => b.offsetWidth).map((b) => b.getBoundingClientRect().bottom - b.getBoundingClientRect().top))]; })()")
+    assert bar[0] <= bar[1] and bar[2] < 60, "排得下，不换行"
+    page.evaluate("window.old = true")
+    page.click("#reloadTop")
+    page.wait_for_function("!window.old")
+
+
+def test_hide_icon_turns_into_a_lock_with_a_password(open_phone):
+    phone = open_phone()
+    page = phone.page
+    icon = page.locator("#nav [data-hide]")
+    assert icon.get_attribute("aria-label") == "隐藏"
+    page.click("#settingsOpen")
+    page.click("label:has(#lockOn)")
+    for _ in range(2):
+        page.keyboard.type("2580")
+        page.wait_for_timeout(300)
+    if page.is_visible("#lockSkip"):
+        page.click("#lockSkip")
+    page.click("#settingsClose")
+    assert icon.get_attribute("aria-label") == "锁定"
+    icon.click()
+    page.wait_for_selector("#gate[open]")
