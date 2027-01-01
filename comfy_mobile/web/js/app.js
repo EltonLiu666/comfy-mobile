@@ -184,38 +184,14 @@ function switchSource(source) {
 function pick({ zh, tag }) {
   rememberLora();
   p.known = { zh, tag };
-  const recent = store.get("recent", []).filter((c) => c.tag !== tag);
-  store.set("recent", [{ zh, tag }, ...recent].slice(0, 8));
-  $("find").value = "";
-  $("found").hidden = true;
-  $("find").blur();
+  usedCharacter(p.known);
   restoreKnown();
 }
 
-const openFinder = () => characters.load().then(find).catch(() => {
-  $("found").hidden = false;
-  $("found").replaceChildren(line("角色名单没读到，刷新页面再试。"));
-});
-
-const line = (text) => Object.assign(document.createElement("p"), { textContent: text });
-
-// 没输入时列最近用过的
-function find() {
-  const text = $("find").value.trim();
-  const { hits, more } = text ? characters.search(text) : { hits: store.get("recent", []), more: 0 };
-  const rows = hits.map((c) => {
-    const b = Object.assign(document.createElement("button"), { type: "button", textContent: c.zh });
-    b.append(Object.assign(document.createElement("small"), { textContent: c.tag }));
-    b.onclick = () => pick(c);
-    return b;
-  });
-  if (text && !hits.length) rows.push(line("名单里没有。换个叫法试试，或者改用 LoRA。"));
-  if (more) rows.push(line(`还有 ${more} 个，再多输几个字。`));
-  if (!text && hits.length) rows.unshift(line("最近用过"));
-  $("found").replaceChildren(...rows);
-  $("found").scrollTop = 0;
-  $("found").hidden = !rows.length || (!text && document.activeElement !== $("find"));
-}
+// 最近用过的内置角色，所有角色共用
+const recentCharacters = () => store.get("recent", []);
+const usedCharacter = (c) => store.set("recent", [c, ...recentCharacters().filter((x) => x.tag !== c.tag)].slice(0, 8));
+const openFinder = characters.finder($("find"), $("found"), { recent: recentCharacters, pick });
 
 async function checkLora() {
   const name = p.lora;
@@ -398,7 +374,7 @@ function refreshStatus() {
 // 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
 const REPAIR = { whole: "整张", face: "脸和头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
 // 一个 LoRA 和内置角色都没用，就算没有角色
-const whoIsIn = (used) => (people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used) : []);
+const whoIsIn = (used) => (people(used).some((r) => r.lora || r.source === "known") || used.source === "known" ? roles.names(used) : []);
 function taskName(used, extra = "") {
   const who = whoIsIn(used).join("、") || "出图";
   return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80), name: who === "出图" ? "" : who, label: extra };
@@ -516,15 +492,6 @@ $("strength").addEventListener("input", (e) => { p.strength = Number(e.target.va
 $("charReset").onclick = () => { delete perLora[loraKey()]; store.set("perLora", perLora); restoreLora(); };
 $("outfit").addEventListener("change", (e) => switchOutfit(e.target.value));
 $("source").addEventListener("change", (e) => switchSource(e.target.value));
-$("find").addEventListener("input", find);
-$("find").addEventListener("focus", () => {
-  openFinder();
-  // 等键盘弹出来，再把搜索框顶到上面
-  setTimeout(() => $("find").scrollIntoView({ block: "start" }), 300);
-});
-$("find").addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { $("find").value = ""; $("found").hidden = true; }
-});
 $("lora").addEventListener("change", (e) => switchLora(e.target.value));
 $("hires").addEventListener("change", (e) => { p.hires = e.target.checked; sync(); });
 $("lock").addEventListener("change", (e) => {
@@ -665,6 +632,8 @@ roles.start({
   params: () => p,
   notes: () => notes,
   loras: () => loraList,
+  recent: recentCharacters,
+  usedCharacter,
   changed: fill,   // 加减角色、换 LoRA，整页重画
   typed: sync,     // 只是打字、拖动，不重画，免得输入框失去焦点
 });
@@ -675,7 +644,7 @@ features.start({
   params: () => p,
   defaults: DEFAULTS,
   changed(id, on, patch) {
-    if (id === "known" && !on && p.source === "known") switchSource("lora");
+    if (id === "known" && !on) { if (p.source === "known") switchSource("lora"); roles.onlyLora(); }
     if (id === "nsfw") syncNegative(on);
     if (id === "library" && !on && $("main").dataset.view === "lib") turnTo("form");
     p = { ...p, ...upgrade({ others: p.others, order: p.order, apart: p.apart, ...("lora2" in patch ? { others: undefined } : {}), ...patch }) };

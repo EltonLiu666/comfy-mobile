@@ -773,3 +773,71 @@ def test_hide_icon_turns_into_a_lock_with_a_password(open_phone):
     assert icon.get_attribute("aria-label") == "锁定"
     icon.click()
     page.wait_for_selector("#gate[open]")
+
+
+# ---------- LoRA 和内置角色混着用 ----------
+
+def choose_builtin(page, card, text):
+    card.locator("label", has_text="内置角色").click()
+    page.wait_for_timeout(50)
+    page.locator("#roles .role input[type=search]").fill(text)
+    page.locator("#roles .found button").first.click()
+
+
+def test_lora_and_builtin_character_in_one_picture(open_phone, server):
+    phone = open_phone()
+    page = phone.page
+    page.select_option("#lora", ALPHA)
+    page.click("#roleAdd")
+    choose_builtin(page, page.locator("#roles .role"), "2k-tan")
+    assert "已选：2k娘" in page.inner_text("#roles") and "2k娘" in page.inner_text("#order")
+    assert page.input_value("#character2") == "2k-tan"
+    # 内置角色只有名字，要问是男是女，不然人数少算一个
+    page.locator("#roleCount button", has_text="女生").click()
+    assert page.input_value("#character2") == "1girl, 2k-tan" and not page.locator("#roleCount button").count()
+    phone.draw()
+    graph = server.prompts[-1]["prompt"].values()
+    assert [n["inputs"]["lora_name"] for n in graph if n["class_type"] == "LoraLoader"] == [ALPHA]
+    texts = [n["inputs"]["text"] for n in graph if n["class_type"] == "CLIPTextEncode"]
+    assert any("2k-tan" in t for t in texts) and any("2girls" in t for t in texts)
+    # 存得住，复用也还在
+    page.reload()
+    page.wait_for_selector("#go:enabled")
+    assert "已选：2k娘" in page.inner_text("#roles")
+
+
+def test_switching_the_source_keeps_both_sides(open_phone):
+    phone = open_phone()
+    page = phone.page
+    page.click("#roleAdd")
+    page.select_option("#roles .role select", BRAVO)
+    words = page.input_value("#character2")
+    choose_builtin(page, page.locator("#roles .role"), "2k-tan")
+    page.locator("#roles .from label", has_text="LoRA").click()
+    assert page.input_value("#roles .role select") == BRAVO and page.input_value("#character2") == words
+    page.locator("#roles .from label", has_text="内置角色").click()
+    assert page.input_value("#character2") == "2k-tan" and phone.params()["others"][0]["lora"] == ""
+
+
+def test_first_character_is_also_asked_when_there_are_several(open_phone):
+    phone = open_phone()
+    page = phone.page
+    page.click("label:has([name=source][value=known])")
+    page.fill("#find", "2k-tan")
+    page.locator("#found button").first.click()
+    assert not page.locator("#roleCount button").count(), "一个人时不用问"
+    page.click("#roleAdd")
+    page.select_option("#roles .role select", BRAVO)
+    page.locator("#roleCount button", has_text="男生").click()
+    assert page.input_value("#character") == "1boy, 2k-tan"
+
+
+def test_turning_the_feature_off_goes_back_to_lora(open_phone):
+    phone = open_phone()
+    page = phone.page
+    page.click("#roleAdd")
+    choose_builtin(page, page.locator("#roles .role"), "2k-tan")
+    page.click("#settingsOpen")
+    page.click("#features label:has(input[value=known])")
+    page.click("#settingsClose")
+    assert phone.params()["others"][0]["source"] == "lora" and not page.is_visible("#roles .from")
