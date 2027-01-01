@@ -166,3 +166,11 @@ def test_pictures_without_a_repair_have_no_box(workflow):
     assert workflow(FIX.replace("w.buildFix", "w.previousBox(w.buildFix") + ")", BASE, {**BOX, "kind": "whole"}) is None
     assert workflow("(w, p) => w.previousBox(w.buildWorkflow({ ...w.DEFAULTS, ...p }, 1))", BASE) is None
     assert workflow("(w) => w.previousBox(null)") is None
+
+
+@pytest.mark.parametrize("kind", ["face", "hair"])
+@pytest.mark.parametrize("worn", ["goggles", "covered eyes", "eyewear on head", "glasses"])
+def test_eyewear_is_kept_when_repairing_the_head(workflow, kind, worn):
+    graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
+                     {**BASE, "character": f"alpha, 1boy, black hair, {worn}, grey jacket"}, {**BOX, "kind": kind, "who": 0})
+    assert worn in graph["3"]["inputs"]["text"], "不写的话会被画没"
