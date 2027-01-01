@@ -47,7 +47,7 @@ def server():
 class Phone:
     """一台打开了出图页的手机。"""
 
-    def __init__(self, browser, server, storage):
+    def __init__(self, browser, server, storage, script=""):
         self.server = server
         self.context = browser.new_context(viewport={"width": 393, "height": 852}, has_touch=True, is_mobile=True,
                                            service_workers="block")
@@ -59,6 +59,8 @@ class Phone:
         # 刷新页面时不能盖掉刚存的东西，所以只在第一次写
         self.page.add_init_script(
             f"if (!localStorage.ready) {{ Object.assign(localStorage, {values}); localStorage.ready = 1; }}")
+        if script:
+            self.page.add_init_script(script)
         self.open()
 
     def open(self):
@@ -118,8 +120,8 @@ class Phone:
 def open_phone(browser, server):
     phones = []
 
-    def make(everything=True, **storage):
-        phone = Phone(browser, server, {"params": {}, **storage})
+    def make(everything=True, script="", **storage):
+        phone = Phone(browser, server, {"params": {}, **storage}, script)
         phones.append(phone)
         if everything:
             phone.turn_on_everything()

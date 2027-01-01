@@ -57,12 +57,16 @@ async function full(request, url) {
   }
 }
 
-// 通知只有这四个字，不带图和提示词
-self.addEventListener("push", (e) => e.waitUntil(self.registration.showNotification("作图完成", { tag: "done" })));
+// 通知写什么由电脑定，见 push.py。没带内容的（电脑上还是旧版）就说“作图完成”
+self.addEventListener("push", (e) => {
+  let m = {};
+  try { m = e.data?.json() ?? {}; } catch { /* 读不懂就用默认的 */ }
+  e.waitUntil(self.registration.showNotification(m.title || "作图完成", { body: m.body || "", tag: m.tag || "done" }));
+});
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true })
-    .then((all) => { const page = all.find((c) => new URL(c.url).pathname.startsWith("/m")); return page ? page.focus() : self.clients.openWindow("/m/index.html"); }));
+    .then((all) => { const page = all.find((c) => new URL(c.url).pathname.startsWith("/m")); if (!page) return self.clients.openWindow("/m/index.html#shots"); page.postMessage("shots"); return page.focus(); }));
 });
 
 self.addEventListener("fetch", (e) => {

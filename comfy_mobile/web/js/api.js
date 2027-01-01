@@ -12,6 +12,17 @@ function makeId() {
 }
 export const clientId = makeId();
 
+// 这台手机一直不变的编号，电脑靠它知道通知该发给谁
+function makeDevice() {
+  const fresh = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try {
+    const id = localStorage.getItem("device") ?? fresh;
+    localStorage.setItem("device", id);
+    return id;
+  } catch { return ""; }
+}
+export const device = makeDevice();
+
 async function json(path, options) {
   const r = await fetch(path, options);
   if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { body: await r.json().catch(() => null) });
@@ -33,6 +44,8 @@ export async function loraBase(name) {
     return (await json(`/view_metadata/loras?filename=${encodeURIComponent(name)}`)).ss_base_model_version ?? "";
   } catch { return ""; }
 }
+// 任务编号只取前四位，通知里写的也是这个
+export const shortId = (id) => `#${id.slice(0, 4).toUpperCase()}`;
 // 队列里的全部任务，正在跑的在前面，后面按先后排好
 export async function queue() {
   // 断线时请求可能一直挂着，给个时限，下次再问
@@ -41,11 +54,11 @@ export async function queue() {
   return [...q.queue_running, ...inOrder].map(([, id, , extra]) =>
     ({ id, client: extra?.client_id ?? "", time: extra?.create_time, ...extra?.mobile_task }));
 }
-// task 是任务列表里显示的 { title, detail }，不会写进图片
+// task 是任务列表和通知里用的 { title, detail, name, label }，不会写进图片
 export async function submit(prompt, params, task) {
   const r = await json("/prompt", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: "none", mobile_task: task, extra_pnginfo: { mobile: params } } }),
+    body: JSON.stringify({ prompt, client_id: clientId, extra_data: { preview_method: "none", mobile_task: { ...task, device }, extra_pnginfo: { mobile: params } } }),
   });
   return r.prompt_id;
 }

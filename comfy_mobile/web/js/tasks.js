@@ -1,4 +1,6 @@
 // 任务列表：看电脑上排着哪些任务，挑着取消。自己的和别处提交的分开放
+import { shortId } from "./api.js";
+
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
 
@@ -22,12 +24,13 @@ function row(task, place, mine) {
   const [title, detail] = mine ? [task.title || "出图", task.detail] : origin(task);
   const state = make("small", { className: "state" });
   state.textContent = !place && mine ? working() : waiting(place);
+  const number = make("small", { className: "number", textContent: shortId(task.id) });
   if (!place && mine) state.id = "taskNow";
   const asking = sure === task.id;
   const off = make("button", { type: "button", textContent: asking ? "确定取消？" : "取消", className: asking ? "danger" : "" });
   off.setAttribute("aria-label", `${off.textContent} ${title}`);
   off.onclick = () => (mine ? stop(off, () => use.cancelMine([task.id])) : asking ? stop(off, () => use.cancelOther(task.id)) : ask(task.id));
-  return make("li", {}, make("div", {}, make("b", { textContent: title }), make("small", { textContent: detail ?? "", hidden: !detail }), state), off);
+  return make("li", {}, make("div", {}, make("b", {}, title, number), make("small", { textContent: detail ?? "", hidden: !detail }), state), off);
 }
 
 const working = () => { const part = use.progress(); return part ? `正在画，${Math.round(part * 100)}%` : "准备中"; };
