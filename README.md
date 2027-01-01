@@ -337,6 +337,18 @@ https://电脑名.local:8443/m
 不要：school uniform
 ```
 
+**不想自己写，可以让 AI 写**
+
+[`skills/lora-txt`](skills/lora-txt) 是一份给 AI 用的说明（skill），AI 会读出 LoRA 里的训练标签，写成上面这种格式。
+
+1. 把 LoRA 拖到 `skills\lora-txt\scripts\export_info.bat` 上，旁边会多一个几 KB 的 `_info.json`。LoRA 一般有两百多 MB，很多 AI 传不上去，发这个小文件就够了。
+2. 把 `skills/lora-txt/SKILL.md` 和 `_info.json` 一起发给 AI，说“给这个 LoRA 写 txt”。支持 skill 的 AI（比如 Claude）可以把整个 `lora-txt` 文件夹装成 skill，以后直接发文件就行。
+3. 把 AI 给的 txt 放到 LoRA 旁边。
+
+发色、角色译名这类标签里没有的，AI 可能会猜，用之前看一眼。有些 LoRA 没有留下标签，这时把下载页的说明也发给 AI。
+
+**写的时候要注意**
+
 - 写好或改过 txt 以后，在“设置”里点**刷新页面**就会生效，不用重启。
 - 两个 LoRA 写了同一个名称时，后面会带上文件名，方便区分。
 - 只写一段、不分服装时，如果特征词里有衣服，页面会自动多给出去掉衣服的选项，方便换装。
@@ -353,6 +365,7 @@ https://电脑名.local:8443/m
 | `models/` | 安装前拿到的底模和 LoRA 可以先放这里 |
 | `windows/` | 会复制到安装文件夹里的脚本：启动、开机自启、查看手机地址、生成 https 证书 |
 | `workflows/` | 在电脑上用的基础工作流，拖进 ComfyUI 就能打开 |
+| `skills/` | 给 AI 用的说明：自动写 LoRA 的 txt |
 | `tests/` | 自动测试，不需要显卡和模型 |
 
 仓库里没有底模和 LoRA。
