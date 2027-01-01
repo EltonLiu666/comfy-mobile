@@ -544,3 +544,56 @@ def test_not_now_only_silences_that_version(release, server):
     assert not page.is_visible("#updateBox")
     server.say("mobile_update", news("1.0.3"))
     page.wait_for_selector("#updateBox[open] >> text=v1.0.3 更新")
+
+
+# ---------- 修复面板给图片让地方 ----------
+
+def picture(page):
+    """图片在屏幕上实际多宽、多高（去掉四周的留白）。"""
+    page.wait_for_timeout(150)
+    stage = page.locator("#faceStage").bounding_box()
+    return stage["width"], stage["height"]
+
+
+def test_repair_options_can_be_tucked_away(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#face")
+    page.click("label:has([name=facePower][value='2'])")
+    small = picture(page)
+    spot = page.locator("#faceStage").bounding_box()
+    page.mouse.click(spot["x"] + spot["width"] / 2, spot["y"] + spot["height"] / 2)
+    before = page.locator("#faceBox").bounding_box()
+    page.click("#faceTuck")
+    big = picture(page)
+    assert big[0] > small[0] * 1.2 and not page.is_visible("#facePower")
+    assert "脸和头发" in page.inner_text("#faceSum") and "重画" in page.inner_text("#faceSum")
+    # 框跟着图片一起放大，框住的还是同一块
+    after = page.locator("#faceBox").bounding_box()
+    assert after["width"] / before["width"] == pytest.approx(big[0] / small[0], rel=0.02)
+    # 收着也能重新框、直接开始修
+    spot = page.locator("#faceStage").bounding_box()
+    page.mouse.move(spot["x"] + 10, spot["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(spot["x"] + 120, spot["y"] + 100, steps=4)
+    page.mouse.up()
+    page.click("#faceTuck")
+    assert page.is_visible("#facePower") and page.inner_text("#faceTuck") == "收起选项"
+    page.click("#faceTuck")
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+
+
+def test_repair_panel_sits_beside_the_picture_on_a_wide_screen(open_phone, old_image):
+    phone = open_phone()
+    page = phone.page
+    page.set_viewport_size({"width": 1300, "height": 800})
+    phone.open_first_image()
+    page.click("#face")
+    assert picture(page)[1] > 650
+    panel, stage = page.locator("#facePanel").bounding_box(), page.locator("#faceStage").bounding_box()
+    assert panel["x"] >= stage["x"] + stage["width"] - 1 and panel["height"] > 790
+    assert not page.is_visible("#faceTuck")
+    page.click("#faceCancel")
+    assert page.is_visible("#viewActions")

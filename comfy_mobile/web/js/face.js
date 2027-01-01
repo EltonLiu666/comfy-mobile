@@ -134,6 +134,22 @@ function hint() {
   return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
 }
 
+// 选项收起来以后，用一行字说明现在选的是什么
+function summary() {
+  const name = (id) => $(id).querySelector(":checked").closest("label").textContent.trim();
+  if (whole()) return ["全局修复", name("facePower")].join(" · ");
+  const part = document.querySelector('input[name="faceWhat"]:checked').closest("label").textContent.trim();
+  return [part, ...["faceWho", "facePower"].filter((id) => !$(id).hidden).map(name)].join(" · ");
+}
+
+// 收起或者展开选项，图片会跟着变大变小，框要重新对位
+function tuck(away) {
+  $("facePanel").classList.toggle("tucked", away);
+  $("faceTuck").textContent = away ? "展开选项" : "收起选项";
+  $("faceTuck").setAttribute("aria-expanded", String(!away));
+  requestAnimationFrame(draw);
+}
+
 function draw() {
   if (!shot) return;
   const local = !whole(), s = shown(), base = $("viewer").getBoundingClientRect();
@@ -144,6 +160,7 @@ function draw() {
   $("faceFixGo").textContent = $("faceFixGo").disabled ? "先框住要修的地方" : "开始修";
   $("faceText").textContent = hint();
   for (const input of $("faceWho").querySelectorAll("input")) input.checked = Number(input.value) === whoNow();
+  $("faceSum").textContent = summary();
   if (!local || !box) return;
   Object.assign($("faceBox").style, { left: `${box.x * s.k}px`, top: `${box.y * s.k}px`, width: `${box.w * s.k}px`, height: `${box.h * s.k}px` });
   // 旁边的小窗放大显示框住的地方，手指挡住了也看得到
@@ -193,6 +210,7 @@ export function open(target) {
   $("facePower").querySelectorAll("input")[1].checked = true;
   $("viewActions").hidden = true;
   $("facePanel").hidden = false;
+  tuck(false);   // 刚打开要先选修哪里
   pick();
 }
 
@@ -231,6 +249,7 @@ export function start(actions) {
   $("faceWho").onclick = (e) => { if (e.target.name === "faceWho") { if (privateNow()) privateManual = Number(e.target.value); else manual = Number(e.target.value); draw(); } };
   $("big").addEventListener("load", draw);
   addEventListener("resize", draw);
+  $("faceTuck").onclick = () => tuck(!$("facePanel").classList.contains("tucked"));
   $("faceCancel").onclick = close;
   $("faceFixGo").onclick = async () => {
     $("faceFixGo").disabled = true;

@@ -272,7 +272,9 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 #face { grid-auto-flow: column; justify-content: center; gap: 4px; }
 #face em { color: var(--violet); font-size: 11px; font-style: normal; font-weight: 600; }
 .face { padding: 10px 16px 0; background: var(--sheet); border-top: 1px solid var(--line); }
-.face .hint { margin: 0; flex: 1; }
+.face .hint { margin: 0; }
+.face-words { flex: 1; min-width: 0; }
+#faceSum { display: none; font-size: 14px; }
 .face-info { display: flex; align-items: center; gap: 12px; min-height: 80px; }
 .face-info canvas { width: 72px; height: 72px; border-radius: 8px; background: var(--snow); }
 .face .choices { margin-bottom: 6px; }
@@ -375,3 +377,20 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
   main { max-width: 720px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* 修复面板让出地方给图片。窄屏：可以收起来，只剩一句说明和底下的按钮 */
+.face .actions button { padding: 0 6px; }
+.face #faceFixGo { flex: 1.5; }
+@media (max-width: 899px) {
+  .face.tucked :is(#faceMode, #faceLocal, #faceWho, #facePower, #facePeek) { display: none; }
+  .face.tucked .face-info { min-height: 0; }
+  .face.tucked #faceSum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .face.tucked .hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
+/* 宽屏：面板放到右边，图片占左边整块 */
+@media (min-width: 900px) {
+  #faceTuck { display: none; }
+  .viewer[open]:has(#facePanel:not([hidden])) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
+  .viewer:has(#facePanel:not([hidden])) #big { grid-area: 2 / 1; height: 100%; }
+  .viewer .face { grid-area: 1 / 2 / 3 / 3; overflow: auto; padding-top: 16px; border-top: 0; border-left: 1px solid var(--line); }
+}

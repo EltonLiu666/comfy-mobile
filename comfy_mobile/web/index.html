@@ -235,7 +235,7 @@
         <label><input type="radio" name="faceMode" value="whole">全局修复</label>
       </div>
       <!-- 说明文字，旁边的小窗放大显示框住的地方 -->
-      <div class="face-info"><p class="hint" id="faceText" role="status"></p><canvas id="facePeek" width="216" height="216" aria-hidden="true" hidden></canvas></div>
+      <div class="face-info"><div class="face-words"><b id="faceSum"></b><p class="hint" id="faceText" role="status"></p></div><canvas id="facePeek" width="216" height="216" aria-hidden="true" hidden></canvas></div>
       <div id="faceLocal">
         <!-- 框里是什么。加部位的话，workflow.js 里也要写上对应的词 -->
         <div class="choices" id="faceWhat" role="radiogroup" aria-label="框里是什么">
@@ -263,6 +263,8 @@
         <label><input type="radio" name="facePower" value="2">重画</label>
       </div>
       <div class="actions">
+        <!-- 收起上面的选项，把地方让给图片。宽屏时面板在右边，不用收，就不显示 -->
+        <button type="button" id="faceTuck" aria-expanded="true" aria-controls="facePanel">收起选项</button>
         <button type="button" id="faceCancel">取消</button>
         <button type="button" id="faceFixGo" class="main" disabled>开始修</button>
       </div>

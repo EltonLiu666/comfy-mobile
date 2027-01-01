@@ -133,6 +133,8 @@
 3. 选框里是什么，再选重画的程度：轻修改动最小，重画改动最大。会自动认出框里是哪个角色，也可以自己选；选“不选”就不用角色的 LoRA。
 4. 点“开始修”。结果会存成一张新图，原图还在。
 
+觉得图片太小不好框，点“收起选项”，图片就会占满屏幕宽度，随时可以再展开。电脑上选项在图片右边，不挡图。
+
 框越小，放大的倍数越高。每次结果都不一样，不满意可以再来一次。
 
 修背景时，框里有人的话，人也会一起被重画，脸和发色可能会变。想让它自动避开人，可以下载 [birefnet.safetensors](https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors)（约 444 MB），放进 `ComfyUI_windows_portable\ComfyUI\models\background_removal`，不用重启。
