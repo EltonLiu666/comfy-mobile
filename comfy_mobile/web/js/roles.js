@@ -1,5 +1,5 @@
 // 角色 2 起的卡片，和左右站位的拖动。角色 1 还是页面上原来那一栏
-import { ENOUGH, MOST, parseNote, people } from "./workflow.js";
+import { ENOUGH, MOST, noteTitle, parseNote, people } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const make = (tag, props, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; };
@@ -12,8 +12,17 @@ let drag = null;   // 正在拖哪个角色
 
 const setsOf = (name) => (use.notes()[name] !== undefined ? parseNote(use.notes()[name]).sets : []);
 
-// LoRA 的简称：取文件名里第一段像名字的，比如 AB-Name-Skin… 就是 Name
+// 下拉框里显示什么：txt 里写了“名称：”就用它，没写就用文件名。两个 LoRA 写了同一个名称时，后面带上文件名
+export function label(file, list) {
+  const notes = use.notes(), plain = file.replace(/\.safetensors$/i, ""), title = noteTitle(notes[file]);
+  if (!title) return plain;
+  return list.some((x) => x !== file && noteTitle(notes[x]) === title) ? `${title}（${plain}）` : title;
+}
+
+// LoRA 的简称：txt 里的名称优先，没有就取文件名里第一段像名字的，比如 AB-Name-Skin… 就是 Name
 export function shortName(file) {
+  const title = noteTitle(use.notes()[file]);
+  if (title) return title;
   const name = (file ?? "").split(/[\\/]/).pop().replace(/\.safetensors$/i, "");
   return name.split(/[-_\s(（.]+/).find((w) => w.length > 2 && !/^\d+$/.test(w)) ?? name;
 }
@@ -71,9 +80,9 @@ function card(role, i) {
   const off = make("button", { type: "button", textContent: "删除", ariaLabel: `删除角色 ${n}` });
   off.onclick = () => remove(i);
   const list = use.loras();
-  const select = make("select", { ariaLabel: `角色 ${n} 的 LoRA` }, new Option("不用 LoRA", ""), ...list.map((x) => new Option(x.replace(/\.safetensors$/, ""), x)));
+  const select = make("select", { ariaLabel: `角色 ${n} 的 LoRA` }, new Option("不用 LoRA", ""), ...list.map((x) => new Option(label(x, list), x)));
   // 电脑还没连上时名单是空的，先把选中的放进去
-  if (role.lora && !list.includes(role.lora)) select.append(new Option(role.lora.replace(/\.safetensors$/, ""), role.lora));
+  if (role.lora && !list.includes(role.lora)) select.append(new Option(label(role.lora, list), role.lora));
   select.value = role.lora;
   select.onchange = () => { refill(role, i, select.value); use.changed(); };
 

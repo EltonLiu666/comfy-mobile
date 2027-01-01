@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 export const LIST = [
   { group: "提示词" },
   { id: "tools", name: "快捷编辑", about: "一键复制、粘贴或清空提示词" },
-  { id: "library", name: "提示词库", about: "保存常用提示词，随时一键填入" },
+  { id: "library", name: "提示词库", about: "保存常用提示词，并记录最近用过的 20 条，随时一键填入" },
   { id: "polish", beta: true, name: "智能润色", about: "自动补充画面细节，由你挑选后加入。首次使用需下载模型" },
   { group: "角色" },
   { id: "known", name: "内置角色", about: "搜索模型自带的角色，无需 LoRA", used: (p) => p.source === "known" },

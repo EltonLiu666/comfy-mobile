@@ -16,7 +16,7 @@ function read() {
 }
 let list = read();
 let editing = null;   // 正在改的那条，新加时是 null
-let use = {};         // 外面给的 copy(文字, 按钮) 和 paste(文字, 按钮)
+let use = {};         // 外面给的 copy(文字, 按钮)、paste(文字, 按钮)
 
 // 存不进去就保持原样，返回 false
 function write(next) {
@@ -45,7 +45,7 @@ function draw() {
       make("div", { className: "ops" },
         button("修改", () => edit(item)),
         button("复制", (b) => use.copy(item.text, b)),
-        button("粘贴", (b) => use.paste(item.text, b))));
+        button("粘贴到", (b) => use.paste(item.text, b))));
   }));
   $("noEntries").hidden = list.length > 0;
 }

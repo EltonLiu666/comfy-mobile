@@ -230,13 +230,25 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 
 /* 提示词库 */
 .lib { padding: 4px 16px 18px; background: var(--sheet); border-radius: 18px; }
-.lib > .hint { margin: 10px 0 0; }
+.lib .hint { margin: 10px 0 0; }
+.lib #libTab { margin: 12px 0 4px; }
 .entries { margin: 0 0 14px; padding: 0; list-style: none; }
 .entry { padding: 14px 0 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .entry b { font-weight: 650; }
 .entry p { margin: 4px 0 0; color: var(--soft); }
 .ops { display: flex; justify-content: flex-end; gap: 4px; margin-right: -12px; }
 .ops button { min-width: 64px; min-height: 48px; padding: 0 12px; border: 0; background: none; color: var(--violet); }
+/* 最近使用：一条两行，写不下就省略 */
+.past { margin: 0 0 14px; padding: 0; list-style: none; }
+.past li { border-bottom: 1px solid var(--line); }
+.past button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; padding: 7px 0; border: 0; background: none; color: inherit; text-align: left; line-height: 1.4; }
+.past b, .past span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.past b { font-weight: 650; }
+.past small, .past span { color: var(--soft); font-size: 14px; }
+.past span { grid-column: 1 / -1; }
+#pastName { flex: 1; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+#pastUse { font-weight: 700; }
+#pastParts p { margin: 0; overflow-wrap: anywhere; }
 /* 全屏的编辑弹窗：提示词库、设置、润色共用 */
 .editor { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--sheet); color: var(--ink); }
 .editor[open] { display: flex; flex-direction: column; }

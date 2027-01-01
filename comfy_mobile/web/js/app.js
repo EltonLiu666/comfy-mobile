@@ -7,6 +7,7 @@ import * as characters from "./characters.js";
 import { connect } from "./connection.js";
 import * as face from "./face.js";
 import * as features from "./features.js";
+import * as history from "./history.js";
 import * as library from "./library.js";
 import * as polish from "./polish.js";
 import * as roles from "./roles.js";
@@ -225,8 +226,9 @@ async function checkLora() {
   $("loraWarn").textContent = bad ? `这个 LoRA 像是给 ${bad} 用的，跟 Illustrious 或 WAI 可能不通用。` : "";
 }
 
-function choices(select, list, wanted, blank) {
-  select.replaceChildren(...(blank ? [new Option(blank, "")] : []), ...list.map((n) => new Option(n.replace(/\.safetensors$/, ""), n)));
+// label 决定每一项显示什么，不给就显示文件名
+function choices(select, list, wanted, blank, label = (n) => n.replace(/\.safetensors$/, "")) {
+  select.replaceChildren(...(blank ? [new Option(blank, "")] : []), ...list.map((n) => new Option(label(n), n)));
   return list.includes(wanted) ? wanted : blank ? "" : list[0] ?? "";
 }
 
@@ -236,6 +238,7 @@ function turnTo(page) {
   $("main").dataset.view = page;
   for (const b of $("nav").querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === page));
   if (page === "shots") { fresh = 0; drawFresh(); }
+  if (page === "lib") history.draw();
   refreshStatus();
   scrollTo({ top: 0 });
 }
@@ -393,8 +396,10 @@ function refreshStatus() {
 
 // 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
 const REPAIR = { whole: "整张", face: "脸和头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
+// 一个 LoRA 和内置角色都没用，就算没有角色
+const whoIsIn = (used) => (people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used) : []);
 function taskName(used, extra = "") {
-  const who = people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used).join("、") : "出图";
+  const who = whoIsIn(used).join("、") || "出图";
   return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80), name: who === "出图" ? "" : who, label: extra };
 }
 
@@ -430,7 +435,7 @@ async function go() {
       if (mine !== round) { await api.cancel([id]); break; }
       twoPass[id] = used.hires;
       jobs.push(id);
-      sent++;
+      if (!sent++ && features.on("library")) history.record(used);
       refreshStatus();
     }
   } catch (e) {
@@ -680,7 +685,7 @@ async function copyText(text, b) {
   catch {
     // http 地址下没有新接口，借一个临时的框来复制
     const box = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
-    document.body.append(box);
+    (b.closest("dialog") ?? document.body).append(box);   // 弹窗开着时，外面的框选不中
     box.select();
     const ok = document.execCommand("copy");
     box.remove();
@@ -689,18 +694,54 @@ async function copyText(text, b) {
   flash(b, "已复制");
 }
 
-// 接在“画面”后面，原来写的不动；画面里已经有这一整段就不重复加
-function addToScene(text) {
-  const add = tidy(text);
-  if (`, ${tidy(p.scene)}, `.includes(`, ${add}, `)) return false;
-  const before = p.scene.replace(/[\s,，]+$/, "");
-  undo.scene = p.scene;
-  p.scene = before ? `${before}, ${add}` : add;
-  clearLabel("scene");
+// 接在后面，原来写的不动；已经有这一整段就返回空，不重复加
+function joined(old, text) {
+  const add = tidy(text), before = old.replace(/[\s,，]+$/, "");
+  if (`, ${tidy(old)}, `.includes(`, ${add}, `)) return null;
+  return before ? `${before}, ${add}` : add;
+}
+// k 是 scene（画面）或 negative（负面）
+function addTo(k, text) {
+  const next = joined(p[k], text);
+  if (next === null) return false;
+  undo[k] = p[k];
+  p[k] = next;
+  clearLabel(k);
   fill();
   return true;
 }
-library.start({ copy: copyText, paste: (text, b) => flash(b, addToScene(text) ? "已粘贴" : "已经有了") });
+const addToScene = (text) => addTo("scene", text);
+// i 是第几个角色，0 是角色 1
+function addToRole(i, text) {
+  const role = i ? p.others[i - 1] : p, next = joined(role.character, text);
+  if (next === null) return false;
+  role.character = next;
+  if (i) role.edited = true; else rememberLora();
+  fill();
+  return true;
+}
+// 先问粘贴到哪里，再接上去
+function paste(text, b) {
+  const who = whoIsIn(p);
+  const places = [["画面", () => addToScene(text)], ["不想出现的内容", () => addTo("negative", text)],
+    ...people(p).map((_, i) => [who[i] ? `${who[i]} 的角色词` : p.others.length ? `角色 ${i + 1} 的角色词` : "角色词", () => addToRole(i, text)])];
+  $("pasteTo").replaceChildren(...places.map(([name, add]) => Object.assign(document.createElement("button"), {
+    type: "button", textContent: name,
+    onclick() { $("paster").close(); flash(b, add() ? "已粘贴" : "已经有了"); },
+  })));
+  $("paster").showModal();
+  $("paster").focus();
+}
+$("pasteCancel").onclick = () => $("paster").close();
+library.start({ copy: copyText, paste });
+history.start({
+  names: whoIsIn,
+  copy: copyText,
+  load({ time, ...item }) {
+    history.record(p);   // 现在写的也记一条，导错了还能找回来
+    takeOver({ ...p, ...upgrade(structuredClone(item)) }, "这条记录");
+  },
+});
 // 角色词也给模型看，免得补出来的跟角色对不上；加只加到画面里
 polish.start({
   input: () => ({ scene: p.scene, character: people(p).map((x) => x.character).filter(Boolean).join(", "), nsfw: features.on("nsfw") }),
@@ -1092,15 +1133,16 @@ $("save").onclick = async () => {
 };
 $("restore").onclick = () => { hidden = new Set(); saveHidden(); loadShots().catch(() => {}); };
 $("close").onclick = () => $("viewer").close();
-$("reuse").onclick = () => {
+// 把页面换成别处来的提示词和设置，what 是从哪来的
+function takeOver(next, what) {
   for (const k of Object.keys(undo)) { delete undo[k]; clearLabel(k); }
   rememberLora();
-  p = { ...DEFAULTS, ...upgrade(current.params), count: 1, lock: true };
+  p = next;
   const opened = features.need(p);
-  if (opened.length) notice(`已为这张图开启：${opened.join("、")}。可在“设置”中关闭。`);
+  if (opened.length) notice(`已为${what}开启：${opened.join("、")}。可在“设置”中关闭。`);
   p.ckpt = choicesHas("ckpt", p.ckpt) ? p.ckpt : $("ckpt").options[0]?.value ?? "";
-  if (!choicesHas("lora", p.lora)) { if (p.source === "lora") notice(`找不到这张图用的 LoRA：${p.lora}`); p.lora = ""; }
-  for (const x of p.others) x.edited = true;   // 照那张图的词来，别被 txt 盖掉
+  if (!choicesHas("lora", p.lora)) { if (p.source === "lora") notice(`找不到${what}用的 LoRA：${p.lora}`); p.lora = ""; }
+  for (const x of p.others) x.edited = true;   // 照原来的词来，别被 txt 盖掉
   const lost = roles.check(p);
   if (lost.length) notice(`找不到这些角色的 LoRA：${lost.join("、")}`);
   // 旧图存的负面词如果还是默认值，NSFW 开关开着就同样去掉 nsfw
@@ -1109,8 +1151,11 @@ $("reuse").onclick = () => {
   checkLora();
   if (!setsOf(p.lora).some((x) => x.name === p.outfit)) p.outfit = defaultOutfit();
   fill();
-  $("viewer").close();
   turnTo("form");
+}
+$("reuse").onclick = () => {
+  takeOver({ ...DEFAULTS, ...upgrade(current.params), count: 1, lock: true }, "这张图");
+  $("viewer").close();
 };
 const choicesHas = (id, v) => [...$(id).options].some((o) => o.value === v);
 
@@ -1131,7 +1176,7 @@ async function loadModels() {
 function applyModels(ckpts, loras, n) {
   notes = n;
   p.ckpt = choices($("ckpt"), ckpts, p.ckpt);
-  p.lora = choices($("lora"), loras, p.lora, "不用");
+  p.lora = choices($("lora"), loras, p.lora, "不用", (n) => roles.label(n, loras));
   loraList = loras;
   roles.check(p);
   if (!setsOf(p.lora).some((x) => x.name === p.outfit)) p.outfit = defaultOutfit();
