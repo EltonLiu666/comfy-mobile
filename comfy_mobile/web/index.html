@@ -225,6 +225,8 @@
       <button type="button" id="fav" aria-pressed="false" hidden>收藏</button>
     </header>
     <img id="big" alt="放大的图片">
+    <!-- 放大以后才出现，点了回到原来大小（js/zoom.js） -->
+    <button type="button" class="zoom-back" id="zoomBack" hidden></button>
     <p class="tip" id="tip" role="status" hidden></p>
     <!-- 修复时盖在图上的一层：可以拖的框，四个 i 是四个角 -->
     <div class="fix-stage" id="faceStage" hidden><div class="face-box" id="faceBox" hidden><i></i><i></i><i></i><i></i></div></div>

@@ -635,3 +635,108 @@ def test_repair_without_the_lora_tells_what_to_do(open_phone, server):
     graph = server.prompts[-1]["prompt"].values()
     assert not [n for n in graph if n["class_type"] == "LoraLoader"]
     assert [n["inputs"]["ckpt_name"] for n in graph if n["class_type"] == "CheckpointLoaderSimple"] != ["not_here.safetensors"]
+
+
+# ---------- 大图缩放 ----------
+
+def fingers(page):
+    """两根手指：给出每一步两指的位置。"""
+    touch = page.context.new_cdp_session(page)
+    def go(*steps):
+        for i, points in enumerate(steps):
+            touch.send("Input.dispatchTouchEvent", {"type": "touchStart" if not i else "touchMove", "touchPoints": [{"x": x, "y": y, "id": n} for n, (x, y) in enumerate(points)]})
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_timeout(80)
+    return go
+
+
+def big_at(page):
+    return page.evaluate("(() => { const r = document.querySelector('#big').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+
+
+def test_pinch_zooms_only_the_picture(open_phone, server):
+    server.images += [{"name": f"img_0000{i}_.png", "time": i, "params": {"seed": i, "size": "832x1216"}} for i in (1, 2)]
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.wait_for_timeout(200)
+    shown, button, first = page.get_attribute("#big", "src"), page.locator("#close").bounding_box(), big_at(page)
+    go = fingers(page)
+    go([(150, 300), (250, 300)], [(100, 300), (300, 300)], [(50, 300), (350, 300)])
+    assert big_at(page)[2] / first[2] == pytest.approx(3, rel=0.05)
+    assert page.locator("#close").bounding_box() == button, "按钮不能跟着变大"
+    # 放大后一根手指是挪图，不会翻到下一张，也不会露出边
+    before = big_at(page)
+    go([(300, 300)], [(200, 260)], [(40, 200)])
+    now = big_at(page)
+    assert now[0] < before[0] and page.get_attribute("#big", "src") == shown
+    go([(300, 300)], [(20, 300)]); go([(300, 300)], [(20, 300)]); go([(300, 300)], [(20, 300)])
+    assert big_at(page)[0] + big_at(page)[2] >= page.viewport_size["width"] - 1
+    page.click("#zoomBack")
+    assert big_at(page) == first and not page.is_visible("#zoomBack")
+
+
+def test_repair_box_stays_on_the_same_spot_when_zooming(open_phone, server, old_image):
+    phone = open_phone()
+    page = phone.page
+    phone.open_first_image()
+    page.click("#face")
+    page.click("#faceTuck")
+    page.wait_for_timeout(200)
+    s = page.locator("#faceStage").bounding_box()
+    middle = (s["x"] + s["width"] / 2, s["y"] + s["height"] / 2)
+    page.mouse.click(*middle)
+    def where():
+        """框在图上占哪一块（比例），和它在屏幕上多宽。"""
+        box, all_ = page.locator("#faceBox").bounding_box(), page.locator("#faceStage").bounding_box()
+        return [(box["x"] - all_["x"]) / all_["width"], (box["y"] - all_["y"]) / all_["height"], box["width"] / all_["width"]], box["width"]
+    spot, wide = where()
+    dot = page.locator("#faceBox i").first.bounding_box()["width"]
+    go = fingers(page)
+    x, y = middle
+    go([(x - 30, y)], [(x - 30, y), (x + 30, y)], [(x - 60, y), (x + 60, y)])   # 第一根手指先落在框里
+    spot2, wide2 = where()
+    assert spot2 == pytest.approx(spot, abs=0.004), "框住的还是同一块，双指也不会把框拖走"
+    assert wide2 / wide == pytest.approx(2, rel=0.06)
+    assert page.locator("#faceBox i").first.bounding_box()["width"] == dot, "角上的圆点不跟着变大"
+    # 展开选项，格子变小，框还在原处
+    page.click("#faceTuck")
+    page.wait_for_timeout(200)
+    assert where()[0] == pytest.approx(spot, abs=0.004)
+    page.click("#faceTuck")
+    page.wait_for_timeout(200)
+    # 放大后在框外点一下，新框按放大的倍数变小
+    s = page.locator("#viewer").bounding_box()
+    page.mouse.click(s["x"] + 20, y - 190)
+    assert where()[0][2] == pytest.approx(spot[2] / 2, rel=0.1)
+    small = where()[0]
+    page.click("#zoomBack")
+    assert where()[0] == pytest.approx(small, abs=0.004)
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    crop = next(n["inputs"] for n in server.prompts[-1]["prompt"].values() if n["class_type"] == "ImageCrop")
+    assert crop["x"] <= small[0] * 832 + 1 and crop["x"] + crop["width"] >= (small[0] + small[2]) * 832 - 1
+
+
+def test_mouse_wheel_zooms_at_the_pointer(open_phone, old_image):
+    phone = open_phone()
+    page = phone.page
+    page.set_viewport_size({"width": 1300, "height": 800})
+    phone.open_first_image()
+    page.wait_for_timeout(200)
+    first = big_at(page)
+    page.mouse.move(650, 300)
+    for _ in range(4):
+        page.mouse.wheel(0, -120)
+    page.wait_for_timeout(100)
+    now = big_at(page)
+    k = now[2] / first[2]
+    assert k > 2 and (300 - now[1]) / (300 - first[1]) == pytest.approx(k, rel=0.02)
+    page.mouse.down()
+    page.mouse.move(650, 220, steps=3)
+    page.mouse.up()
+    assert big_at(page)[1] == pytest.approx(now[1] - 80, abs=2)
+    for _ in range(8):
+        page.mouse.wheel(0, 120)
+    page.wait_for_timeout(100)
+    assert big_at(page) == first

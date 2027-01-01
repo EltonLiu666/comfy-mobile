@@ -1,6 +1,7 @@
 // 修复：局部精修是框住一块，放大重画再贴回原图；全局修复是整张重画一遍
 import { on } from "./features.js";
 import { names } from "./roles.js";
+import { scale } from "./zoom.js";
 import { fixArea, people, PRIVATE, privateTier, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,7 @@ let previous = null; // 这张图上次修的框
 let privateManual = -1;   // 私处修复默认不选角色
 let powers = { normal: 1, private: 1 };   // 常规修复和私处修复各记各的档位
 let cutout = "";     // 认人用的模型，有它修背景时就不会动到人
+let saved = null;    // 手指按下去之前的框，变成双指缩放时退回去
 let drag = null;     // 手指正在做什么
 
 const full = () => ({ W: $("big").naturalWidth, H: $("big").naturalHeight });
@@ -56,7 +58,7 @@ function between(a, b) {
 }
 
 function around(p) {
-  const { W, H } = full(), size = Math.min(W, H) * SIZES[chosen("faceWhat")];
+  const { W, H } = full(), size = Math.max(Math.min(W, H) / scale() * SIZES[chosen("faceWhat")], LEAST);   // 放大了看的时候，点一下的框也小一些
   return { x: clamp(p.x - size / 2, 0, W - size), y: clamp(p.y - size / 2, 0, H - size), w: size, h: size };
 }
 
@@ -216,6 +218,17 @@ export function open(target) {
 
 export function setCutout(name) { cutout = name; draw(); }
 
+// 图片缩放或挪动了，框跟着对位
+export const refresh = () => draw();
+
+// 又来一根手指，是要缩放：刚才那下不算画框
+export function letGo() {
+  if (!drag) return;
+  drag = null;
+  box = saved;
+  draw();
+}
+
 export function close() {
   shot = box = drag = previous = null;
   $("viewActions").hidden = false;
@@ -229,6 +242,7 @@ export function start(actions) {
     if (!e.isPrimary || !$("big").naturalWidth) return;
     e.preventDefault();
     stage.setPointerCapture(e.pointerId);
+    saved = box && { ...box };
     drag = grab(e);
   });
   stage.addEventListener("pointermove", (e) => { if (drag && e.isPrimary) moved(e); });

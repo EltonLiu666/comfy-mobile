@@ -13,6 +13,7 @@ import * as polish from "./polish.js";
 import * as roles from "./roles.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
+import * as zoom from "./zoom.js";
 import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, triggers, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
@@ -867,9 +868,9 @@ $("big").addEventListener("click", (e) => {
 });
 
 $("big").addEventListener("touchstart", (e) => {
-  const t = e.touches[0], zoomed = (visualViewport?.scale ?? 1) > 1.05;
-  if (pan) glide(0);   // 又来一根手指，是要放大
-  pan = e.touches.length > 1 || zoomed || gliding || face.active() ? null : { x: t.clientX, y: t.clientY, at: Date.now(), by: 0 };
+  const t = e.touches[0];
+  if (pan?.on) shift(0);   // 又来一根手指，是要放大
+  pan = e.touches.length > 1 || zoom.scale() > 1 || gliding || face.active() ? null : { x: t.clientX, y: t.clientY, at: Date.now(), by: 0 };
 }, { passive: true });
 $("big").addEventListener("touchmove", (e) => {
   if (!pan) return;
@@ -889,6 +890,9 @@ $("big").addEventListener("touchend", () => {
   if (quick || Math.abs(was.by) > innerWidth / 4) flip(was.by < 0 ? 1 : -1);
   else glide(0);
 });
+
+// 双指缩放。修复时选框记的是图上的位置，图片缩放、挪动后按新位置重画，框住的还是同一块
+zoom.start({ changed: face.refresh, taken: face.letGo });
 
 // 从手机上移走这些图，返回接下来该看的那张。电脑上还有原图的要记下来，免得又冒出来
 function removeShots(gone, onPc = true) {
