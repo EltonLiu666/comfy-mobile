@@ -392,7 +392,7 @@ function refreshStatus() {
 }
 
 // 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
-const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
+const REPAIR = { whole: "整张", face: "脸和头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
 function taskName(used, extra = "") {
   const who = people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used).join("、") : "出图";
   return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80), name: who === "出图" ? "" : who, label: extra };
