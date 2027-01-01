@@ -372,3 +372,53 @@ def test_tapping_a_message_shows_the_pictures(push_phone):
 def test_task_list_shows_the_number_used_in_messages(busy_phone, server):
     first = [i for i, w in server.pending if w.startswith("mobile-")][0]
     assert f"#{first[:4].upper()}" in busy_phone.page.locator("#tasksMine li").first.inner_text()
+
+
+# ---------- 应用锁 ----------
+
+def locked(open_phone):
+    """设好密码 2580，然后刷新到解锁页。"""
+    phone = open_phone()
+    page = phone.page
+    page.click("#settingsOpen")
+    page.click("label:has(#lockOn)")
+    for _ in range(2):
+        for n in "2580":
+            page.click(f"#pad button:text-is('{n}')")
+        page.wait_for_timeout(300)
+    if page.is_visible("#lockSkip"):
+        page.click("#lockSkip")
+    page.reload()
+    page.wait_for_selector("#gate[open]")
+    return page
+
+
+def test_unlock_with_a_real_keyboard(open_phone):
+    page = locked(open_phone)
+    page.keyboard.type("25")
+    assert page.input_value("#code") == "25"
+    # 点过屏幕上的按键、点过空白处，键盘都要继续管用
+    page.click("#pad button:text-is('1')")
+    page.keyboard.press("Backspace")
+    page.click("#lockTitle")
+    page.keyboard.press("x")
+    page.keyboard.press("Numpad8")
+    assert page.input_value("#code") == "258"
+    page.keyboard.press("0")
+    page.wait_for_selector("#gate[open]", state="detached")
+
+
+def test_wrong_password_then_keyboard_still_works(open_phone):
+    page = locked(open_phone)
+    page.keyboard.type("1111")
+    page.wait_for_function("document.querySelector('#lockText').textContent === '密码不对。'")
+    assert page.is_visible("#gate")
+    page.keyboard.type("2580")
+    page.wait_for_selector("#gate[open]", state="detached")
+
+
+def test_chinese_input_method_digits_count_once(open_phone):
+    page = locked(open_phone)
+    page.evaluate("""for (const code of ["Digit2", "Numpad5"])
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Process", code, bubbles: true }))""")
+    assert page.input_value("#code") == "25"
