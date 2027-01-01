@@ -162,11 +162,13 @@ const CLOTHES = /\b(dress|clothes|clothing|outfit|costume|uniform|armou?r|bodysu
 const HEADWEAR = /\b(hair ?(ornament|flower|ribbon|bow|clip|pin|band|stick)s?|headband|headpiece|headdress|veil|tiara|crown)\b/i;
 
 // 修图时每个部位只用跟它有关的词，姿势、场景会让模型在小方块里又画一整个人
-const FACE = /\b(hair|bangs|ahoge|braids?|twintails|ponytail|sidelocks|eyes?|eyelashes|eyebrows|smile|smirk|grin|frown|blush|mouth|lips|tongue|tears|crying|sweat|expression\w*|looking|wink|goggles|glasses|sunglasses|mask|horns?|ears|freckles|mole|makeup|veil|tiara|crown|headgear|earrings|quality|masterpiece|from side|profile)\b/i;
+const FACE = /\b(hair|bangs|ahoge|braids?|twintails|ponytail|sidelocks|eyes?|eyelashes|eyebrows|smile|smirk|grin|frown|blush|mouth|lips|tongue|tears|crying|sweat|expression\w*|looking|wink|goggles|glasses|sunglasses|eyewear|visor|eyepatch|blindfold|mask|horns?|ears|freckles|mole|makeup|veil|tiara|crown|headgear|earrings|quality|masterpiece|from side|profile)\b/i;
 
 const HANDS = /\b(gloves?|gauntlets?|sleeves?|sleeveless|cuffs?|bracelets?|rings?|nails?|nail polish|holding|hands?|fingers?|arms?|shoulders?|jacket|coat|shirt)\b/i;
 const LEGS = /\b(legs?|legwear|thigh\w*|pantyhose|stockings|socks?|kneehighs|leggings|garter straps?|knee\w*|foot|feet|footwear|barefoot|boots?|shoes?|heels|sandals|pants|jeans|trousers|shorts|skirt|dress|sitting|standing|lying|walking|running|squatting|crossed)\b/i;
 const HAIR = /\b(hair\w*|bangs|ahoge|braids?|twintails|ponytail|sidelocks|bun|horns?|ears|halo|hat|headgear)\b/i;
+// 戴在脸上、推到头顶的东西。修头发时也要带上，不然会被画没
+const EYEWEAR = /\b(goggles|glasses|sunglasses|eyewear|visor|eyepatch|blindfold|mask|covered eyes)\b/i;
 const POSE = /\b(sitting|standing|lying|walking|running|leaning|kneeling|squatting|crossed|arms?|from (side|behind|above|below)|bodysuit|leotard|shoulders?|midriff|navel|waist|back)\b/i;
 // 背景里不要出现跟人有关的词
 const PERSON = /\b(\d+(girl|boy)s?|solo|couple|viewer|upper body|cowboy shot|full body|portrait|close-up|hug\w*|kiss\w*|together|person|man|woman)\b/i;
@@ -239,7 +241,7 @@ function partWords(p, b) {
     avoid: ["bad anatomy", "bad feet", "extra legs", "fused legs", "missing legs", "extra toes", "deformed"],
   };
   if (b.kind === "hair") return {
-    text: [...pick(HAIR, HEADWEAR), "close-up", "detailed hair"],
+    text: [...pick(HAIR, HEADWEAR, EYEWEAR), "close-up", "detailed hair"],
     avoid: ["blurry", "messy lines"],
   };
   if (b.kind === "body") return {
