@@ -172,6 +172,8 @@
         <span><b>锁定种子</b><small id="seedText"></small></span>
         <input type="checkbox" id="lock">
       </label>
+      <!-- 锁着的时候才有，点一下换一个种子，还是锁着（js/seed.js） -->
+      <button type="button" class="link" id="renew" data-needs="seed" hidden>换新种子</button>
 
       <!-- 高级参数，点开才显示 -->
       <details class="more" data-needs="params">
@@ -216,6 +218,8 @@
       <div class="now"><p id="status" role="status"></p><button type="button" id="tasksOpen">任务列表</button><button type="button" id="reconnect" hidden>立即重连</button></div>
       <div class="track" id="track" role="progressbar" aria-label="出图进度" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     </div>
+    <!-- 锁着种子又什么都没改时的提醒（js/seed.js） -->
+    <div class="same" id="same" hidden><p id="sameText" role="status"></p><button type="button" id="sameRenew">换新种子</button></div>
     <button id="stop" class="stop" type="button" hidden>终止任务</button>
     <button id="go" class="go" type="button">出图</button>
   </footer>

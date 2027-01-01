@@ -189,6 +189,13 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .go:active { transform: scale(.98); }
 .go:disabled { opacity: .5; }
 .bar .now button { min-height: 36px; padding: 0 8px; border: 0; background: none; color: var(--violet); font-weight: 600; font-size: 14px; }
+/* 锁着种子、会出一样的图时的提醒 */
+.same { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; }
+.same[hidden] { display: none; }
+body:has(#same:not([hidden])) main { padding-bottom: calc(205px + env(safe-area-inset-bottom)); }   /* 底部高了一截，别挡住最后几项 */
+#renew { justify-self: start; margin-top: -18px; }
+.same p { margin: 0; color: var(--alarm); font-size: 14px; }
+.bar .same button { flex: none; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--violet); font-weight: 600; font-size: 14px; }
 .stop { padding: 0 18px; white-space: nowrap; border: 2px solid var(--line); background: none; }
 
 /* 弹窗：大图。.actions 是底下那排按钮 */

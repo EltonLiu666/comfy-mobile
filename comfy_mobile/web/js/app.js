@@ -11,6 +11,7 @@ import * as history from "./history.js";
 import * as library from "./library.js";
 import * as polish from "./polish.js";
 import * as roles from "./roles.js";
+import * as seed from "./seed.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
 import * as zoom from "./zoom.js";
@@ -95,6 +96,7 @@ function sync() {
   $("go").textContent = p.count > 1 ? `出 ${p.count} 张` : "出图";
   $("go").disabled = !online || !p.ckpt;
   store.set("params", p);
+  seed.draw();
 }
 
 const setsOf = (name) => (notes[name] !== undefined ? parseNote(notes[name]).sets : []);
@@ -386,7 +388,7 @@ async function cancelMine(ids) {
   jobs = jobs.filter((id) => !ids.includes(id));
   total -= before.jobs.length - jobs.length;
   if (ids.includes(before.jobs[0])) part = 0;
-  try { await api.cancel(ids); } catch (e) {
+  try { await api.cancel(ids); seed.forget(ids); } catch (e) {
     jobs = [...before.jobs.filter((id) => ids.includes(id)), ...jobs];
     ({ total, part } = before);
     throw e;
@@ -406,11 +408,12 @@ async function go() {
   total += planned;
   try {
     for (let i = 0; i < planned && mine === round; i++) {
-      const seed = p.lock ? p.seed + i : newSeed();
-      const used = { ...p, seed };
-      const id = await api.submit(buildWorkflow(used, seed), used, taskName(used, planned > 1 ? `${i + 1}/${planned}` : ""));
+      const number = p.lock ? p.seed + i : newSeed();
+      const used = { ...p, seed: number }, graph = buildWorkflow(used, number);
+      const id = await api.submit(graph, used, taskName(used, planned > 1 ? `${i + 1}/${planned}` : ""));
       if (mine !== round) { await api.cancel([id]); break; }
       twoPass[id] = used.hires;
+      seed.remember(id, graph);
       jobs.push(id);
       if (!sent++ && features.on("library")) history.record(used);
       refreshStatus();
@@ -430,7 +433,7 @@ async function finish(id, error) {
   done++;
   push.looking();
   progress(0);
-  if (error) notice(explain(error));
+  if (error) { notice(explain(error)); seed.forget([id]); }
   // 正在翻旧图就别打断，新的加进下面那排就行
   const looking = $("main").dataset.view === "shots" && current && shots[0] && shotKey(current) !== shotKey(shots[0]);
   if (!error && $("main").dataset.view !== "shots") { fresh++; drawFresh(); }
@@ -470,7 +473,7 @@ function onMessage({ type, data }) {
     progress(whole);
   } else if (type === "execution_success") finish(data.prompt_id);
   else if (type === "execution_error") finish(data.prompt_id, data);
-  else if (type === "execution_interrupted") finish(data.prompt_id);
+  else if (type === "execution_interrupted") { seed.forget([data.prompt_id]); finish(data.prompt_id); }
 }
 
 /* ---------- 绑定 ---------- */
@@ -515,6 +518,11 @@ $("stop").onclick = async () => {
   refreshStatus();
   loadShots(true).catch(() => {});
 };
+seed.start({
+  store,
+  graphs: () => (p.lock && p.ckpt ? Array.from({ length: p.count }, (_, i) => buildWorkflow({ ...p, seed: p.seed + i }, p.seed + i)) : []),
+  renew() { p.seed = newSeed(); fill(); },
+});
 tasks.start({
   queue: api.queue,
   mine: () => jobs,
@@ -1147,6 +1155,7 @@ $("reuse").onclick = () => {
   $("viewer").close();
   // 修复是在成图上改的，参数里只有原来那张怎么画，所以要说清楚
   promptOf(shot).then((graph) => {
+    if (graph) seed.seen(graph);
     if (!Object.values(graph ?? {}).some((n) => n.class_type === "LoadImage" && /\[output\]$/.test(n.inputs.image))) return;
     notice([$("notice").textContent, "这张图修复过，复用的是修复前的参数，出来的图不带修复。想接着改这一张，请打开它再点“修复”。"].filter(Boolean).join(" "));
   }).catch(() => {});
