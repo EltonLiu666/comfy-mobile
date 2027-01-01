@@ -740,3 +740,36 @@ def test_mouse_wheel_zooms_at_the_pointer(open_phone, old_image):
         page.mouse.wheel(0, 120)
     page.wait_for_timeout(100)
     assert big_at(page) == first
+
+
+# ---------- 右上角的图标 ----------
+
+@pytest.mark.parametrize("width", [360, 393])
+def test_top_bar_icons_fit_and_work(open_phone, server, width):
+    phone = open_phone()
+    page = phone.page
+    page.set_viewport_size({"width": width, "height": 780})
+    page.evaluate("(() => { const f = document.querySelector('#fresh'); f.hidden = false; f.textContent = '12'; })()")
+    bar = page.evaluate("(() => { const n = document.querySelector('#nav'); return [n.scrollWidth, n.clientWidth, Math.max(...[...n.children].filter((b) => b.offsetWidth).map((b) => b.getBoundingClientRect().bottom - b.getBoundingClientRect().top))]; })()")
+    assert bar[0] <= bar[1] and bar[2] < 60, "排得下，不换行"
+    page.evaluate("window.old = true")
+    page.click("#reloadTop")
+    page.wait_for_function("!window.old")
+
+
+def test_hide_icon_turns_into_a_lock_with_a_password(open_phone):
+    phone = open_phone()
+    page = phone.page
+    icon = page.locator("#nav [data-hide]")
+    assert icon.get_attribute("aria-label") == "隐藏"
+    page.click("#settingsOpen")
+    page.click("label:has(#lockOn)")
+    for _ in range(2):
+        page.keyboard.type("2580")
+        page.wait_for_timeout(300)
+    if page.is_visible("#lockSkip"):
+        page.click("#lockSkip")
+    page.click("#settingsClose")
+    assert icon.get_attribute("aria-label") == "锁定"
+    icon.click()
+    page.wait_for_selector("#gate[open]")

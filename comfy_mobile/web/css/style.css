@@ -34,15 +34,15 @@
 [hidden], .off { display: none !important; }
 body { margin: 0; background: var(--snow); color: var(--ink); -webkit-tap-highlight-color: transparent; }
 /* 顶部导航栏 */
-.nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; padding: env(safe-area-inset-top) 4px 0; background: var(--snow); border-bottom: 1px solid var(--line); }
+.nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; padding: env(safe-area-inset-top) 4px 0; background: var(--snow); border-bottom: 1px solid var(--line); }
 .nav span { margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: var(--violet); color: var(--on-violet); font-size: 14px; font-weight: 700; pointer-events: none; }
-.nav button { min-height: 52px; padding: 0 11px; border: 0; background: none; color: var(--soft); font-size: 17px; }
+.nav button { min-height: 52px; padding: 0 9px; border: 0; background: none; color: var(--soft); font-size: 17px; }
 .nav [aria-pressed="true"] { color: var(--ink); font-weight: 700; }
-.nav .hide { margin-left: auto; color: var(--violet); }
-.nav .gear { display: grid; place-items: center; padding: 0 10px; color: var(--violet); }
-.nav .hide.off + .gear { margin-left: auto; }
+.nav .icon, .nav .gear, .viewer header .icon, .batch header .icon { display: grid; place-items: center; flex: none; width: 40px; padding: 0; color: var(--violet); }
+.nav .first { margin-left: auto; }
+@media (max-width: 380px) { .nav button { padding: 0 6px; font-size: 16px; } .nav .icon, .nav .gear { width: 34px; } .nav span { margin-left: 4px; padding: 1px 6px; } }
 .nav .gear { position: relative; }
-.nav .gear.dot::after { content: ""; position: absolute; top: 12px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--alarm); }
+.nav .gear.dot::after { content: ""; position: absolute; top: 11px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--alarm); }
 /* 设置页 */
 .settings .fill { border: 0; background: var(--violet); color: var(--on-violet); font-weight: 700; }
 .settings #updateGo:disabled { opacity: .45; }
@@ -205,6 +205,7 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .batch[open] { display: flex; flex-direction: column; }
 .batch header, .viewer header { display: flex; align-items: center; justify-content: space-between; padding: env(safe-area-inset-top) 4px 0 16px; }
 .viewer header { padding-left: 4px; }
+.viewer header #close { margin-right: auto; }
 .batch header button, .viewer header button { min-height: 52px; padding: 0 12px; border: 0; background: none; color: var(--violet); }
 /* 滚动交给外层：格子自己滚的话，图一多每行会被压扁 */
 .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }

@@ -1048,10 +1048,19 @@ $("push").onchange = async (e) => {
   drawPush(text);
 };
 
+// “隐藏”和“锁定”的图标
+const EYE = document.querySelector("[data-hide]").innerHTML;
+const LOCK = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
+
 function drawLock() {
   $("waitRow").hidden = !lock.enabled();
   $("lockWait").value = String(lock.wait());
-  for (const b of document.querySelectorAll("[data-hide]")) b.textContent = lock.enabled() ? "锁定" : "隐藏";
+  for (const b of document.querySelectorAll("[data-hide]")) {
+    if (lock.enabled() === (b.dataset.hide === "lock")) continue;   // 图标已经对了
+    b.dataset.hide = lock.enabled() ? "lock" : "";
+    b.innerHTML = lock.enabled() ? LOCK : EYE;
+    b.setAttribute("aria-label", lock.enabled() ? "锁定" : "隐藏");
+  }
   features.describe("cover", lock.enabled() ? "有人靠近时，点右上角立即锁定；双击大图只模糊，轻点恢复" : "有人靠近时，点右上角或双击大图，立即模糊屏幕，轻点恢复");
   $("secureOnly").hidden = !isSecureContext;   // 没有 https，这几样都用不了，就不摆出来
   $("lockOn").checked = lock.enabled();
@@ -1060,6 +1069,7 @@ function drawLock() {
 }
 $("lockWait").onchange = (e) => lock.setWait(Number(e.target.value));
 for (const b of document.querySelectorAll("[data-hide]")) b.onclick = () => lock.hideNow();
+$("reloadTop").onclick = () => $("reload").click();
 $("lockOn").onchange = async (e) => {
   if (e.target.checked) await lock.setup(); else lock.remove();
   drawLock();
