@@ -241,6 +241,8 @@ function turnTo(page) {
 }
 function drawFresh() { $("fresh").hidden = !fresh; $("fresh").textContent = fresh; }
 $("nav").addEventListener("click", (e) => { if (e.target.dataset.view) turnTo(e.target.dataset.view); });
+// 点了通知：直接看图
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data === "shots") turnTo("shots"); });
 
 // 左右划：提示词、提示词库、图片、锁屏，顺序跟导航栏一样
 const PAGES = ["form", "lib", "shots"];
@@ -393,7 +395,7 @@ function refreshStatus() {
 const REPAIR = { whole: "整张", face: "脸、眼睛", hair: "头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
 function taskName(used, extra = "") {
   const who = people(used).some((r) => r.lora) || used.source === "known" ? roles.names(used).join("、") : "出图";
-  return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80) };
+  return { title: [who, extra].filter(Boolean).join(" · "), detail: tidy(used.scene).slice(0, 80), name: who === "出图" ? "" : who, label: extra };
 }
 
 // 取消这台手机的任务。先从账上划掉，不然电脑回的“已中断”会被当成出完一张
@@ -975,8 +977,16 @@ $("offline").onchange = async (e) => {
 function drawPush(text) {
   $("push").checked = push.enabled();
   $("push").disabled = !push.supported || !offline.enabled();
-  $("pushHint").textContent = text ?? (!offline.supported ? "需通过 https 地址打开" : !push.supported ? "需从主屏幕图标打开" : !offline.enabled() ? "需先开启“离线相册”" : push.enabled() ? "已开启，通知不会显示图片" : "全部生成后提醒一次，不会显示图片");
+  $("pushHint").textContent = text ?? (!offline.supported ? "需通过 https 地址打开" : !push.supported ? "需从主屏幕图标打开" : !offline.enabled() ? "需先开启“离线相册”" : push.enabled() ? "已开启，通知里不会有图片和提示词" : "画好或没出成时提醒，不会有图片和提示词");
+  const want = push.want();
+  $("pushMore").hidden = !push.enabled();
+  for (const input of $("pushMore").querySelectorAll("input")) input.checked = input.type === "radio" ? input.value === want.mode : want[input.value];
 }
+$("pushMore").onchange = async ({ target }) => {
+  $("pushMoreText").textContent = "";
+  try { await push.choose(target.type === "radio" ? { mode: target.value } : { [target.value]: target.checked }); } catch { $("pushMoreText").textContent = "电脑没连上，连上后会自动生效"; }
+  drawPush();
+};
 $("push").onchange = async (e) => {
   const on = e.target.checked;
   $("push").disabled = true;
@@ -1104,7 +1114,7 @@ $("reuse").onclick = () => {
 };
 const choicesHas = (id, v) => [...$(id).options].some((o) => o.value === v);
 
-document.addEventListener("visibilitychange", () => { if (!document.hidden) catchUp(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { catchUp(); push.looking(); } });
 setInterval(catchUp, 5000);
 
 /* ---------- 启动 ---------- */
@@ -1132,7 +1142,7 @@ function applyModels(ckpts, loras, n) {
 }
 
 lock.start();
-turnTo("form");
+turnTo(location.hash === "#shots" ? "shots" : "form");   // 从通知打开的直接看图
 saveHidden();
 fill();
 drawLock();
@@ -1159,7 +1169,7 @@ const reconnect = connect({
     tried = true;
     sync(); refreshStatus();
     if (first) { loadModels().then(() => { loaded = true; }).catch((e) => notice(explain(e))); loadShots().catch(() => {}); }
-    if (on) { catchUp(); if (!restarting) update.connected(); }
+    if (on) { catchUp(); push.checkIn().then(() => drawPush()).catch(() => {}); if (!restarting) update.connected(); }
   },
 });
 $("reconnect").onclick = () => { $("status").textContent = "正在重新连接"; reconnect(); };

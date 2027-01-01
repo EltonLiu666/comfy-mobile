@@ -291,6 +291,10 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .face #faceWho span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .face #faceWhat .all { grid-column: 1 / -1; }
 
+/* 设置里某个开关打开之后才有的细项 */
+.sub-settings { margin: 4px 0 12px; padding-left: 14px; border-left: 3px solid var(--line); }
+.sub-settings .choices { margin: 6px 0 4px; }
+
 /* 任务列表 */
 .tasks { max-height: 80dvh; overflow-y: auto; text-align: left; }
 .tasks > b { display: block; text-align: center; }
@@ -300,6 +304,7 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .tasks li div { flex: 1; min-width: 0; }
 .tasks li b, .tasks li small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks li small { color: var(--soft); }
+.tasks li .number { display: inline; margin-left: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .tasks li .state { font-variant-numeric: tabular-nums; }
 /* 同一台设备任务多时收成一条，点开再看 */
 .tasks li.group { display: block; }

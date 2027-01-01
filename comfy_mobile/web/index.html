@@ -320,9 +320,23 @@
       </label>
       <!-- js/push.js -->
       <label class="switch">
-        <span><b>完成通知</b><small id="pushHint"></small></span>
+        <span><b>通知</b><small id="pushHint"></small></span>
         <input type="checkbox" id="push">
       </label>
+      <!-- 自定义通知，打开上面的开关才出现。value 对应 push.py 里 DEFAULT 的名字 -->
+      <div class="sub-settings" id="pushMore" hidden>
+        <span class="name" id="pushModeName">画好时</span>
+        <div class="choices" role="radiogroup" aria-labelledby="pushModeName">
+          <label><input type="radio" name="pushMode" value="each">每张都通知</label>
+          <label><input type="radio" name="pushMode" value="all">全部画完</label>
+          <label><input type="radio" name="pushMode" value="none">不通知</label>
+        </div>
+        <label class="switch"><span><b>没出成</b><small>出错时告诉你是哪一张</small></span><input type="checkbox" value="failed"></label>
+        <label class="switch"><span><b>其他设备的任务</b><small>电脑或别的手机提交的，全部跑完时说一次</small></span><input type="checkbox" value="others"></label>
+        <label class="switch"><span><b>ComfyUI 启动好了</b><small>开机或重启之后，可以出图时提醒</small></span><input type="checkbox" value="started"></label>
+        <label class="switch"><span><b>显示角色名</b><small>关闭时只写第几张和任务编号，锁屏上看不出画的是谁</small></span><input type="checkbox" value="names"></label>
+        <p class="hint" id="pushMoreText" role="status"></p>
+      </div>
       <!-- js/lock.js -->
       <label class="switch">
         <span><b>应用锁</b><small id="lockHint"></small></span>

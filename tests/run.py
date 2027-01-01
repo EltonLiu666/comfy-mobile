@@ -16,7 +16,7 @@ sys.dont_write_bytecode = True
 
 def install():
     try:
-        import aiohttp, playwright, pytest  # noqa: E401, F401
+        import aiohttp, certifi, playwright, pytest  # noqa: E401, F401
         return
     except ImportError:
         print("第一次运行，正在安装测试用的包……")

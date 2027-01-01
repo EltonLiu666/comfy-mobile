@@ -295,3 +295,80 @@ def test_repair_can_skip_the_character(open_phone, server, old_image):
     phone.page.click("#faceFixGo")
     phone.wait(lambda: server.prompts)
     assert not [n for n in server.prompts[-1]["prompt"].values() if n["class_type"] == "LoraLoader"]
+
+
+# ---------- 通知 ----------
+
+# 测试用的浏览器收不了真的推送，换成假的：已经允许、已经登记过
+PUSH = """
+const sub = { endpoint: "https://web.push.apple.com/x", toJSON: () => ({ endpoint: "https://web.push.apple.com/x", keys: { p256dh: "K", auth: "A" } }), unsubscribe: async () => true };
+const reg = { pushManager: { getSubscription: async () => sub, subscribe: async () => sub }, getNotifications: async () => [], update: async () => {}, active: {} };
+const sw = Object.assign(new EventTarget(), { ready: Promise.resolve(reg), getRegistration: async () => reg, register: async () => reg, controller: {} });
+Object.defineProperty(navigator, "serviceWorker", { value: sw });
+window.PushManager = window.PushManager ?? class {};
+window.Notification = Object.assign(class {}, { permission: "granted", requestPermission: async () => "granted" });
+window.fromNotification = () => sw.dispatchEvent(new MessageEvent("message", { data: "shots" }));
+localStorage.offline = "1"; localStorage.push = "1";
+"""
+
+
+@pytest.fixture
+def push_phone(open_phone, server):
+    phone = open_phone(script=PUSH)
+    phone.wait(lambda: server.pushes)
+    phone.page.click("#settingsOpen")
+    return phone
+
+
+def settings(server):
+    return [b["want"] for what, b in server.pushes if what == "on"][-1]
+
+
+def test_phone_reports_its_choices_when_connected(push_phone, server):
+    what, body = server.pushes[0]
+    assert what == "on" and body["quiet"] and body["p256dh"] == "K" and body["device"]
+    assert body["want"] == {"mode": "each", "failed": True, "others": False, "started": False, "names": False}
+
+
+def test_changing_a_choice_is_saved_on_the_computer(push_phone, server):
+    page = push_phone.page
+    page.click("#pushMore label:has([value=all])")
+    push_phone.wait(lambda: settings(server)["mode"] == "all")
+    page.click("#pushMore label:has([value=names])")
+    push_phone.wait(lambda: settings(server)["names"])
+    push_phone.open()
+    page.click("#settingsOpen")
+    assert page.is_checked("#pushMore [value=all]") and page.is_checked("#pushMore [value=names]")
+
+
+def test_choice_is_sent_again_after_reconnecting(push_phone, server):
+    server.push_works = False
+    push_phone.page.click("#pushMore label:has([value=others])")
+    push_phone.page.wait_for_selector("text=连上后会自动生效")
+    server.push_works = True
+    server.cut()
+    push_phone.wait(lambda: settings(server)["others"])
+    assert push_phone.page.is_checked("#pushMore [value=others]")
+
+
+def test_submitted_tasks_carry_what_the_message_needs(push_phone, server):
+    page = push_phone.page
+    page.click("#settingsClose")
+    page.select_option("#lora", ALPHA)
+    page.click("#count label:has([value='2'])")
+    page.click("#go")
+    push_phone.wait(lambda: len(server.prompts) == 2)
+    tasks = [x["extra_data"]["mobile_task"] for x in server.prompts]
+    assert [t["label"] for t in tasks] == ["1/2", "2/2"] and {t["name"] for t in tasks} == {"alpha"}
+    assert {t["device"] for t in tasks} == {server.pushes[0][1]["device"]}
+
+
+def test_tapping_a_message_shows_the_pictures(push_phone):
+    push_phone.page.click("#settingsClose")
+    push_phone.page.evaluate("fromNotification()")
+    assert push_phone.page.get_attribute("#main", "data-view") == "shots"
+
+
+def test_task_list_shows_the_number_used_in_messages(busy_phone, server):
+    first = [i for i, w in server.pending if w.startswith("mobile-")][0]
+    assert f"#{first[:4].upper()}" in busy_phone.page.locator("#tasksMine li").first.inner_text()

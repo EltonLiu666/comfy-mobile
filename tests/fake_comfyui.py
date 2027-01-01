@@ -33,6 +33,8 @@ class FakeComfyUI:
         self.images = []        # 手机上“最近的图片”
         self.running, self.pending = [], []   # 每项是 (编号, 谁提交的)
         self.stopped = []       # 被停掉的编号
+        self.pushes = []        # 手机交来的通知设置
+        self.push_works = True
         self.connections = 0    # 手机一共连过几次
         self.refuse = False     # 连接都不理，像电脑关机
         self.deaf = False       # 连接请求收下了，但一直不回应
@@ -66,6 +68,7 @@ class FakeComfyUI:
                                        # 真的 ComfyUI 也不保证顺序，要靠编号排
                                            "queue_pending": [self._entry(i, w) for i, w in reversed(self.pending)]}))
         get("/history/{id}", answer(lambda: {}))
+        post("/m/api/push/{what}", self._push)
         post("/prompt", self._submit)
         post("/queue", self._delete)
         post("/interrupt", self._interrupt)
@@ -127,6 +130,12 @@ class FakeComfyUI:
         self._add(i, body["client_id"])
         await self._status()
         return web.json_response({"prompt_id": i})
+
+    async def _push(self, request):
+        if not self.push_works:
+            raise web.HTTPInternalServerError()
+        self.pushes.append((request.match_info["what"], await request.json()))
+        return web.json_response({"status": 201})
 
     async def _delete(self, request):
         body = await request.json()
