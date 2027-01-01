@@ -23,8 +23,13 @@ export const LIST = [
   { id: "reuse", name: "复用参数", about: "一键载入旧图的提示词和全部设置" },
   { id: "batch", name: "批量管理", about: "一次保存或删除多张图片" },
   { id: "cover", name: "快速隐藏", about: "" },
+  { group: "其他" },
+  // 只管 app 自带的内容：修复的部位和词、润色推荐的词、默认负面词。用户自己写的提示词、提示词库和出的图都不受影响
+  { id: "nsfw", name: "启用NSFW", about: "修复可选私处部位，智能润色会推荐成人向的词，默认负面词不含 nsfw", own: true },
 ];
 const ALL = LIST.filter((f) => f.id);
+// own：默认关着，以前就在用的人全部打开时也不带上，“全部开启”也不碰它
+const COMMON = ALL.filter((f) => !f.own);
 const BASIC = ["size"];   // 精简模式留着的，也是新用户一开始有的
 
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -32,7 +37,7 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 
 // 以前就在用的人（存过参数）全部开着，跟原来一样；新来的是精简模式
 const saved = read("features");
-const active = new Set(Array.isArray(saved) ? saved : read("params") ? ALL.map((f) => f.id) : BASIC);
+const active = new Set(Array.isArray(saved) ? saved : read("params") ? COMMON.map((f) => f.id) : BASIC);
 write("features", [...active]);
 let kept = read("featuresKept") ?? {};   // 关掉时收起来的参数
 let use = {};                            // 外面给的 params()、defaults、changed(名字, 开没开, 要改的参数)
@@ -42,7 +47,8 @@ export const on = (id) => active.has(id);
 function show() {
   for (const el of document.querySelectorAll("[data-needs]")) el.classList.toggle("off", !on(el.dataset.needs));
   for (const box of $("features").querySelectorAll("input")) box.checked = on(box.value);
-  $("moreFeatures").hidden = [...active].some((id) => !BASIC.includes(id));
+  // 只开了“成人内容”不算用上了别的功能，提示还留着
+  $("moreFeatures").hidden = [...active].some((id) => !BASIC.includes(id) && !ALL.find((f) => f.id === id)?.own);
 }
 
 function turn(f, want) {
@@ -92,7 +98,7 @@ export function start(actions) {
   }));
   $("features").onchange = (e) => { turn(ALL.find((f) => f.id === e.target.value), e.target.checked); show(); };
   const every = (want) => { for (const f of ALL) turn(f, want(f.id)); show(); };
-  $("featuresAll").onclick = () => every(() => true);
+  $("featuresAll").onclick = () => every((id) => !ALL.find((f) => f.id === id).own || on(id));
   $("featuresNone").onclick = () => every((id) => BASIC.includes(id));
   $("settingsOpen").onclick = $("moreFeatures").onclick = () => { $("settings").showModal(); $("settings").focus(); };
   $("settingsClose").onclick = () => $("settings").close();

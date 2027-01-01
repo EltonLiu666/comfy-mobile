@@ -136,6 +136,8 @@
 
 修完以后，如果那一块和周围接不上，打开修好的图，再点“修复”，选“逻辑重修”。它会自动框住上次修的地方，只重画边缘的一圈。
 
+设置里有一个默认关闭的 NSFW 开关，用于成人向内容的修复和润色，自己打开才生效。
+
 删除图片时，可以选择只从手机移走，或者电脑上也删。电脑上删的会进回收站，还能找回来。
 
 ### 隐私与通知
@@ -342,3 +344,7 @@ https://电脑名.local:8443/m
 - [ComfyUI](https://github.com/comfyanonymous/ComfyUI)：真正负责画图的程序
 - [TIPO-500M-ft](https://huggingface.co/KBlueLeaf/TIPO-500M-ft)：智能润色用的小模型，只用 CPU，不占显存
 - [character_select_stand_alone_app](https://github.com/mirabarukaso/character_select_stand_alone_app)：内置角色的名单，MIT 许可，全文在 `comfy_mobile/web/data/characters.LICENSE.txt`
+
+## 许可
+
+本项目采用 [MIT License](LICENSE)。

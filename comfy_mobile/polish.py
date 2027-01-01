@@ -44,12 +44,24 @@ BAN = re.compile("|".join([
     r"^(?!closed|half-closed|one eye|narrowed).*\b(eyes|pupils|heterochromia|eyelashes)\b", r"\b(ears?|tail|horns?|halo|wings|skin|freckles|mole|scar|tattoo|fang|makeup|lipstick|eyeshadow|nails?)\b",
     # 衣服也由角色词定
     r"\b(dress|clothes|clothing|outfit|costume|uniform|armou?r|bodysuit|leotard|kimono|robe|suit|shirt|blouse|sweater|hoodie|jacket|coat|cape|cloak|vest|top|corset|skirt|shorts|pants|jeans|legwear|thighhighs?|pantyhose|stockings|socks?|kneehighs|leggings|straps?|gloves?|sleeves?|sleeveless|collar|collared|choker|turtleneck|necktie|bowtie|ribbon|bow|scarf|belt|apron|hat|cap|beret|crown|tiara|veil|footwear|boots?|shoes?|heels|sandals|barefoot|swimsuit|bikini|bare (shoulders|arms|legs|back)|jewelry|earrings?|necklace|bracelet|ring|glasses|eyewear|mask|buttons?|frills?|lace|zipper|pocket|off.shoulder|midriff|fur trim|detached|cardigan|serafuku|bag|gem|brooch)\b",
-    # 只补日常向的
-    r"nsfw|explicit|sensitive|questionable|nude|naked|nipple|areola|pussy|penis|sex|topless|bottomless|upskirt|pant(y|ies)|underwear|\bbra\b|lingerie|cameltoe|bondage|breast|cleavage|\bass\b|crotch|groin|thigh|navel|spread legs|censor|cum\b|grop|lick|saliva|drool|arous|orgasm|see-through|wet|sideboob|loli|shota|blood|gore",
     # 图上的字、水印和网站自己的标记
     r"text|watermark|signature|artist|username|logo|dated|speech|comic|koma|border|web address|character name|cover|commentary|commission|request|translat|copyright|alternate|official|cosplay|parody|spoiler|virtual youtuber|twitter|pixiv|patreon|score_|source_|quality|aesthetic|highres|absurdres|resolution|aspect|bad |jpeg|lowres|animated|video|md5|revision",
     r"\b(simple|white|grey|gr[ae]y|black|transparent|two-tone|gradient|monochrome|greyscale) ?(background)?$|sketch|lineart|chibi",
+    # 不管开没开都不要：未成年、血腥、打码
+    r"loli|shota|lolicon|\bchild|toddler|aged down|blood|gore|censor|mosaic",
 ]), re.I)
+
+# 只补日常向的：“成人内容”关着时才挡
+SFW_ONLY = re.compile(
+    r"nsfw|explicit|sensitive|questionable|nude|naked|nipple|areola|pussy|penis|sex|topless|bottomless|upskirt|pant(y|ies)|underwear|\bbra\b|lingerie|cameltoe|bondage|breast|cleavage|\bass\b|crotch|groin|thigh|navel|spread legs|cum\b|grop|lick|saliva|drool|arous|orgasm|see-through|wet|sideboob",
+    re.I)
+# 输入里已经有这些，才按成人向去补，免得日常提示词被补成露骨的
+ADULT = re.compile(
+    r"\b(nsfw|nude|naked|completely nude|sex|vaginal|anal|penis|pussy|nipples?|topless|bottomless|hetero|cum|breasts?|cleavage|ahegao|cowgirl position|missionary|doggystyle|girl on top)\b",
+    re.I)
+# 成人内容开着时，这些姿势一组只能有一个
+POSITIONS = {"cowgirl position", "reverse cowgirl position", "missionary", "doggystyle", "standing sex", "sex from behind",
+             "girl on top", "spooning", "mating press", "upright straddle", "reverse upright straddle", "suspended congress", "full nelson"}
 
 
 def clean(text):
@@ -61,24 +73,27 @@ def clean(text):
     return list(dict.fromkeys(t for t in tags if t))[:80]
 
 
-def build(tags):
+def build(tags, nsfw=False):
     quality = [t for t in tags if t in QUALITY]
     people = [t for t in tags if re.match(r"\d\+?(girl|boy|other)s?$", t)]
     rest = [t for t in tags if t not in quality and t not in people]
-    head = "rating: safe\n" + (f"quality: {', '.join(quality)}\n" if quality else "")
+    # 开了成人内容、而且输入里本来就有成人向的词，才让模型按 explicit 补；否则还是 safe
+    rating = "nsfw, explicit" if nsfw and any(ADULT.search(t) for t in tags) else "safe"
+    head = f"rating: {rating}\n" + (f"quality: {', '.join(quality)}\n" if quality else "")
     return f"{head}target: <|long|>\ntag: {', '.join(people + rest)}"
 
 
-def pick(line, have):
+def pick(line, have, nsfw=False):
     """模型写的一行里，挑出能用的新词。"""
     out = []
     for t in line.split(","):
         t = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", t)).strip().lower()
-        if not 2 < len(t) <= 40 or t in have or t in out or BAN.search(t):
+        if not 2 < len(t) <= 40 or t in have or t in out or BAN.search(t) or (not nsfw and SFW_ONLY.search(t)):
             continue
         if not re.fullmatch(r"[a-z0-9 '()!?/.&+-]+", t):
             continue
-        if any(t in g and g & {*have, *out} for g in GROUPS):
+        groups = [*GROUPS, POSITIONS] if nsfw else GROUPS
+        if any(t in g and g & {*have, *out} for g in groups):
             continue
         out.append(t)
     return out
@@ -168,13 +183,13 @@ def _write(prompt, seed, enough=lambda line: False, limit=300, temperature=0.5, 
     return line()
 
 
-def _suggest(tags, seed):
+def _suggest(tags, seed, nsfw=False):
     out = []
     with _lock:
         begun = time.monotonic()
         for i in range(3):  # 被挡掉的太多就再写一遍，但别让人等太久
             have = [*tags, *out]
-            out += pick(_write(build(tags), seed + i, lambda line: len(out) + len(pick(line, have)) >= SHOW), have)
+            out += pick(_write(build(tags, nsfw), seed + i, lambda line: len(out) + len(pick(line, have, nsfw)) >= SHOW), have, nsfw)
             if len(out) >= SHOW // 2 or time.monotonic() - begun > 15:
                 break
     # ComfyUI 里普通括号是加重，要写成 \( \)
@@ -231,6 +246,7 @@ async def polish(request):
         body = await request.json()
         tags = clean(f"{body.get('character', '')}, {body.get('scene', '')}")
         seed = int(body.get("seed", 0)) % 2**31
+        nsfw = body.get("nsfw") is True   # 手机上“成人内容”开着才传 true
     except (ValueError, TypeError, AttributeError):
         raise web.HTTPBadRequest()
     wait = _ready()
@@ -239,7 +255,7 @@ async def polish(request):
     if _timer:
         _timer.cancel()
     try:
-        found = await asyncio.to_thread(_suggest, tags, seed)
+        found = await asyncio.to_thread(_suggest, tags, seed, nsfw)
     except Exception as e:
         logging.exception("comfy_mobile: TIPO failed")
         return web.json_response({"state": "error", "text": f"{type(e).__name__}: {e}"[:200]})
