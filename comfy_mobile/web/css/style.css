@@ -286,10 +286,9 @@ textarea { display: block; resize: vertical; field-sizing: content; min-height: 
 .sheet button { display: block; width: 100%; min-height: 52px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--snow); }
 .sheet .danger { color: var(--alarm); }
 .sheet button:disabled { opacity: .45; }
-/* 名字太长就省略。“逻辑重修”占一整行 */
+/* 名字太长就省略 */
 .face #faceWho label { min-width: 0; padding: 0 4px; overflow: hidden; }
 .face #faceWho span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.face #faceWhat .all { grid-column: 1 / -1; }
 
 /* 设置里某个开关打开之后才有的细项 */
 .sub-settings { margin: 4px 0 12px; padding-left: 14px; border-left: 3px solid var(--line); }

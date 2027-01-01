@@ -113,7 +113,7 @@ def test_broken_saved_settings_are_repaired(workflow):
     assert len(new["others"]) == 3 and new["order"] == [0, 1, 2, 3]
 
 
-@pytest.mark.parametrize("kind", ["face", "hair", "hand", "body", "leg", "back", "logic", "whole"])
+@pytest.mark.parametrize("kind", ["face", "hand", "body", "leg", "back", "logic", "whole"])
 def test_every_kind_of_repair_is_a_valid_graph(workflow, kind):
     for power in range(3):
         graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
@@ -168,9 +168,16 @@ def test_pictures_without_a_repair_have_no_box(workflow):
     assert workflow("(w) => w.previousBox(null)") is None
 
 
-@pytest.mark.parametrize("kind", ["face", "hair"])
 @pytest.mark.parametrize("worn", ["goggles", "covered eyes", "eyewear on head", "glasses"])
-def test_eyewear_is_kept_when_repairing_the_head(workflow, kind, worn):
+def test_eyewear_is_kept_when_repairing_the_head(workflow, worn):
     graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
-                     {**BASE, "character": f"alpha, 1boy, black hair, {worn}, grey jacket"}, {**BOX, "kind": kind, "who": 0})
+                     {**BASE, "character": f"alpha, 1boy, black hair, {worn}, grey jacket"}, {**BOX, "kind": "face", "who": 0})
     assert worn in graph["3"]["inputs"]["text"], "不写的话会被画没"
+
+
+def test_face_and_hair_are_repaired_together(workflow):
+    graph = workflow("(w, p, b) => w.buildFix({ ...w.DEFAULTS, ...w.upgrade(p) }, 'a.png', b, 7)",
+                     {**BASE, "character": "alpha, 1girl, long hair, silver hair, yellow eyes, bangs, white dress", "scene": "smile, street"},
+                     {**BOX, "kind": "face", "who": 0})
+    text = graph["3"]["inputs"]["text"]
+    assert all(w in text for w in ("silver hair", "bangs", "yellow eyes", "smile", "detailed hair")) and "dress" not in text

@@ -17,7 +17,7 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const LEAST = 64;    // 框最小多少像素（原图）
 const NEAR = 26;     // 离角多近算按住了角（屏幕）
 const TAP = 8;       // 手指动得比这少就算点一下
-const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, hair: 0.4, body: 0.45, back: 0.4, logic: 0.32, penis: 0.18, pussy: 0.16, nipples: 0.14, union: 0.2 };   // 点一下时框多大，占短边几成
+const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, body: 0.45, back: 0.4, logic: 0.32, penis: 0.18, pussy: 0.16, nipples: 0.14, union: 0.2 };   // 点一下时框多大，占短边几成
 
 let use = {};        // 外面给的 start(选项)，返回要显示的错误，成功返回空
 let shot = null;     // 正在修的那张，null 就是没在修

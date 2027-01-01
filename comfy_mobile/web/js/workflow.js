@@ -167,8 +167,6 @@ const FACE = /\b(hair|bangs|ahoge|braids?|twintails|ponytail|sidelocks|eyes?|eye
 const HANDS = /\b(gloves?|gauntlets?|sleeves?|sleeveless|cuffs?|bracelets?|rings?|nails?|nail polish|holding|hands?|fingers?|arms?|shoulders?|jacket|coat|shirt)\b/i;
 const LEGS = /\b(legs?|legwear|thigh\w*|pantyhose|stockings|socks?|kneehighs|leggings|garter straps?|knee\w*|foot|feet|footwear|barefoot|boots?|shoes?|heels|sandals|pants|jeans|trousers|shorts|skirt|dress|sitting|standing|lying|walking|running|squatting|crossed)\b/i;
 const HAIR = /\b(hair\w*|bangs|ahoge|braids?|twintails|ponytail|sidelocks|bun|horns?|ears|halo|hat|headgear)\b/i;
-// 戴在脸上、推到头顶的东西。修头发时也要带上，不然会被画没
-const EYEWEAR = /\b(goggles|glasses|sunglasses|eyewear|visor|eyepatch|blindfold|mask|covered eyes)\b/i;
 const POSE = /\b(sitting|standing|lying|walking|running|leaning|kneeling|squatting|crossed|arms?|from (side|behind|above|below)|bodysuit|leotard|shoulders?|midriff|navel|waist|back)\b/i;
 // 背景里不要出现跟人有关的词
 const PERSON = /\b(\d+(girl|boy)s?|solo|couple|viewer|upper body|cowboy shot|full body|portrait|close-up|hug\w*|kiss\w*|together|person|man|woman)\b/i;
@@ -240,10 +238,6 @@ function partWords(p, b) {
     text: [...pick(LEGS, ...(adult ? [LEWD_LEG] : [])), "legs", "close-up", "highly detailed"],
     avoid: ["bad anatomy", "bad feet", "extra legs", "fused legs", "missing legs", "extra toes", "deformed"],
   };
-  if (b.kind === "hair") return {
-    text: [...pick(HAIR, HEADWEAR, EYEWEAR), "close-up", "detailed hair"],
-    avoid: ["blurry", "messy lines"],
-  };
   if (b.kind === "body") return {
     text: [...pick(CLOTHES, POSE, ...(adult ? [UPPER] : [])).filter((w) => !/\b(footwear|boots?|shoes?|heels|sandals|socks?)\b/i.test(w)), "close-up", "highly detailed"],
     avoid: ["bad anatomy", "extra arms", "extra limbs", "bad proportions", "deformed"],
@@ -295,8 +289,9 @@ function partWords(p, b) {
     text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON].some((k) => k.test(w)) || PLAIN.test(w)), "no humans", "scenery", "highly detailed"],
     avoid: ["1girl", "1boy", "people", "face", "blurry"],
   };
+  // 脸和头发一起修。方框很难只框住头发，分开修的话，框到的脸没有词可用，会走样
   return {
-    text: [...own.filter((w) => HEADWEAR.test(w) || FACE.test(w) || !CLOTHES.test(w)), ...scene.filter((w) => FACE.test(w) || (adult && LEWD_FACE.test(w))), "close-up", "detailed face", "detailed eyes", "beautiful eyes"],
+    text: [...own.filter((w) => HEADWEAR.test(w) || FACE.test(w) || !CLOTHES.test(w)), ...scene.filter((w) => FACE.test(w) || (adult && LEWD_FACE.test(w))), "close-up", "detailed face", "detailed eyes", "beautiful eyes", "detailed hair"],
     avoid: ["blurry eyes", "bad eyes", "asymmetrical eyes", "empty eyes"],
   };
 }
@@ -467,7 +462,7 @@ function logicMask(g, b, a) {
   g[69].inputs.mask = ["82", 0];
 }
 
-// b：kind 修哪里（face、hand、leg、hair、body、back、logic、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
+// b：kind 修哪里（face 是脸和头发、hand、leg、body、back、logic、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
 // who 修第几个角色（从 0 数，-1 是不选），power 重画多少（0 到 2）
 export function buildFix(p, name, b, seed) {
   p = upgrade(p);
