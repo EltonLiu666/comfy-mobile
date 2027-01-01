@@ -180,6 +180,10 @@ class FakeComfyUI:
 
     # ---------- 给测试用 ----------
 
+    def say(self, kind, data):
+        """电脑主动告诉页面一件事。"""
+        self._call(self._send(kind, data))
+
     def add_other_phone_jobs(self, n):
         """另一台手机一次提交了 n 张。"""
         async def add():

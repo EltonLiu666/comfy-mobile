@@ -476,6 +476,7 @@ async function catchUp() {
 }
 
 function onMessage({ type, data }) {
+  if (type === "mobile_update") return update.arrived(data);   // 电脑查到了新版
   if (type === "status") {
     remaining = data.status?.exec_info?.queue_remaining ?? remaining;
     tasks.draw();

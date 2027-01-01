@@ -1,6 +1,7 @@
 """检查和安装更新。只换 comfy_mobile 自己的文件，不碰 ComfyUI、模型、图片，也不碰密钥。
 
 发新版：改好代码，在 version.json 的 history 最前面加一条，version 改成一样的，推到 GitHub 就行。
+电脑自己查新版：启动后、每小时、还有打开页面时各查一次，查到了就告诉所有开着的页面。
 版本号带 -dev 的是开发版，不检查也不安装更新，免得被正式版盖掉。上线时记得去掉。
 """
 import asyncio
@@ -10,6 +11,7 @@ import logging
 import os
 import re
 import shutil
+import time
 import urllib.request
 import zipfile
 
@@ -25,6 +27,12 @@ LIMIT = 30 * 1024 * 1024
 
 _busy = asyncio.Lock()
 _restart = False  # 换过 .py，要重启才生效
+_found = None  # 查到的新版，就是 _check 的结果；没有新版是空的
+FIRST, EVERY, AGAIN = 15, 3600, 600  # 启动后多久查、之后隔多久查、没查成隔多久再试，单位是秒
+SOON = 300  # 打开页面时，离上次查不到这么久就不再查：GitHub 那边也有几分钟缓存，查了也一样
+_last = float("-inf")  # 上次是什么时候查的
+_wake = asyncio.Event()  # 有人打开页面，不等了，现在就查
+tell = None  # 怎么告诉页面，由 __init__.py 给
 
 
 def _parse(raw):
@@ -135,7 +143,7 @@ def _swap(files):
 
 
 def _install():
-    global _restart
+    global _restart, _found
     if is_dev():
         return {"state": "dev", "version": current(), "restart": _restart}
     files = _unpack(_get(PACK, LIMIT, 60))
@@ -143,20 +151,56 @@ def _install():
     if _number(version) <= _number(current()):
         return {"state": "latest", "version": current(), "restart": _restart}
     changed = _swap(files)
+    _found = None
     _restart = _restart or any(n.endswith(".py") for n in changed)
     logging.info("comfy_mobile: updated to %s (%d files)", version, len(changed))
     return {"state": "ok", "version": version, "restart": _restart}
 
 
 def _check():
+    global _found
     if is_dev():
         return {"state": "dev", "version": current(), "restart": _restart}
     data = _parse(_get(INFO, 200_000, 15).decode("utf-8"))
     mine = _number(current())
     news = [{"version": h["version"], "date": str(h.get("date", "")), "notes": [str(n) for n in h.get("notes", [])]}
             for h in data.get("history", []) if _number(h["version"]) > mine]
-    return {"state": "new" if _number(data["version"]) > mine else "latest", "version": current(), "latest": data["version"],
-            "news": news[:20], "restart": _restart}
+    result = {"state": "new" if _number(data["version"]) > mine else "latest", "version": current(), "latest": data["version"],
+              "news": news[:20], "restart": _restart}
+    _found = result if result["state"] == "new" else None
+    return result
+
+
+async def _pause(seconds):
+    """等这么久，中间有人打开页面就提前醒。"""
+    try:
+        await asyncio.wait_for(_wake.wait(), seconds)
+    except asyncio.TimeoutError:
+        pass
+    _wake.clear()
+
+
+async def _watch():
+    global _last
+    wait = FIRST
+    while True:
+        await _pause(wait)
+        wait = EVERY
+        if is_dev() or _restart:
+            continue
+        before, _last = _found and _found["latest"], time.monotonic()
+        try:
+            async with _busy:
+                await asyncio.to_thread(_check)
+            if _found and _found["latest"] != before and tell:
+                await tell(_found)
+        except Exception as e:  # 没网很平常，不能影响出图
+            logging.info("comfy_mobile: update check: %s", e)
+            wait = AGAIN
+
+
+async def start(app):
+    app["comfy_mobile_update"] = asyncio.create_task(_watch())
 
 
 async def _answer(work, request):
@@ -178,7 +222,10 @@ async def _answer(work, request):
 
 
 async def version(request):
-    return web.json_response({"version": current(), "restart": _restart})
+    """页面打开、重新连上时会问。先回手上有的，不让页面等；同时叫醒 _watch 去查。"""
+    if time.monotonic() - _last > SOON:
+        _wake.set()
+    return web.json_response({"version": current(), "restart": _restart, "found": None if is_dev() else _found})
 
 
 async def check(request):

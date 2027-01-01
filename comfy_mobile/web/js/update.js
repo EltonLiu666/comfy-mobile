@@ -1,14 +1,12 @@
-// 版本和更新：页面开着时每小时悄悄查一次，有新版就弹出公告，并在“设置”上点个小圆点。要不要装由用户决定
+// 版本和更新：电脑会自己查（update.py），有新版就告诉这里，弹出公告，并在“设置”上点个小圆点。要不要装由用户决定
 const $ = (id) => document.getElementById(id);
-const MINUTE = 60 * 1000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+const DAY = 24 * 3600 * 1000;
 let use = {};       // 外面给的 busy()、restart(做完之后)、reload()
 let next = "";      // 按钮现在做什么："" 检查，"install" 安装，"restart" 重启
 let latest = "";    // 查到的最新版本号
-let tried = 0;      // 上次自己去查是什么时候。没查成的话隔一会儿再试，不连着试
 
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 存不了就下次再说 */ } };
-const ago = (k) => Date.now() - (Number(read(k)) || 0);
 const say = (text) => { $("updateText").textContent = $("noticeText").textContent = text; };
 
 async function ask(path) {
@@ -69,7 +67,7 @@ const WRONG = {
   bad: "更新包不完整，未做任何改动。请稍后重试",
 };
 
-function show(r, quiet) {
+function show(r) {
   if (r.version) $("version").textContent = `版本 ${r.version}`;
   $("updateGo").hidden = Boolean(r.version?.endsWith("-dev")) && !r.restart;
   if (r.restart) { become("restart"); say("新版本已安装，重启 ComfyUI 后生效"); return; }
@@ -77,19 +75,19 @@ function show(r, quiet) {
   become("");
   news([]);
   if (r.state === "latest") say("已是最新版本");
-  else if (!quiet) say(WRONG[r.state] ?? WRONG.bad);
+  else if (r.state) say(WRONG[r.state] ?? WRONG.bad);
 }
 
-async function check(quiet) {
-  if (!quiet) say("正在检查");
-  const r = await ask("check");
-  if (["new", "latest"].includes(r.state)) {
-    write("updateChecked", Date.now());
-    write("updateFound", r.state === "new" ? r : null);   // 记下来，下次打开不用再查也知道有新版
-  }
-  else if (quiet) return;   // 自己查的没查成就当没查过，已经显示的不动
-  show(r, quiet);
-  if (quiet && r.state === "new") announce(r);
+async function check() {
+  say("正在检查");
+  show(await ask("check"));
+}
+
+// 电脑查到了新版。正在安装或者等着重启就不用管
+export function arrived(r) {
+  if ($("updateGo").disabled || next === "restart") return;
+  show(r);
+  announce(r);
 }
 
 async function install() {
@@ -104,33 +102,20 @@ async function install() {
   use.reload();
 }
 
-// 连上电脑之后叫一次
+// 连上电脑之后叫一次：问现在是哪个版本，电脑有没有查到新版
 export async function connected() {
   try {
     const r = await fetch("/m/api/version", { cache: "no-store" });
     if (!r.ok) return say(WRONG.old);
-    const now = await r.json(), found = read("updateFound");
-    show({ ...now, state: "" }, true);
+    const { found, ...now } = await r.json();
+    show({ ...now, state: "" });
     if ($("updateGo").hidden) return say(WRONG.dev);
-    if (next) return;
-    if (found?.version === now.version) { show(found, true); announce(found); }
-    await look();
-  } catch { /* 没查成，下次再说 */ }
-}
-
-// 到时间了就查一次。开发版、等着重启、正在安装、页面没在看的时候都不查
-async function look() {
-  if (document.hidden || $("updateGo").hidden || $("updateGo").disabled || next === "restart") return;
-  if (ago("updateChecked") < HOUR || Date.now() - tried < 10 * MINUTE) return;
-  tried = Date.now();
-  await check(true).catch(() => {});
+    if (found) arrived(found);
+  } catch { /* 没问成，下次再说 */ }
 }
 
 export function start(actions) {
   use = actions;
-  // 页面一直开着，或者切走又切回来，也要能发现新版
-  setInterval(look, 10 * MINUTE);
-  document.addEventListener("visibilitychange", look);
   const act = async () => {
     const buttons = [$("updateGo"), $("noticeGo"), $("noticeLater")];
     for (const b of buttons) b.disabled = true;
