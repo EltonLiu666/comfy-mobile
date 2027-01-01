@@ -303,8 +303,9 @@ function partWords(p, b) {
       avoid: ["censored", "mosaic", "mosaic censoring", "bar censor", "convenient censoring", "bad anatomy", "bad proportions", "deformed", "text", "watermark", "signature"],
     };
   }
+  // 背景不管成人开关，跟人、身体有关的词都去掉
   if (b.kind === "back") return {
-    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON].some((k) => k.test(spaced(w))) || PLAIN.test(spaced(w))), "no humans", "scenery", "highly detailed"],
+    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON, ADULT, BODY].some((k) => k.test(spaced(w))) || PLAIN.test(spaced(w))), "no humans", "scenery", "highly detailed"],
     avoid: ["1girl", "1boy", "people", "face", "blurry"],
   };
   // 脸和头发一起修。方框很难只框住头发，分开修的话，框到的脸没有词可用，会走样

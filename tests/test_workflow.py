@@ -219,6 +219,13 @@ def test_repair_reads_tags_with_spaces_or_underscores(workflow, glove, dress):
     assert dress in repair_text(workflow, "body", who)
 
 
+@pytest.mark.parametrize("nsfw", [False, True])
+def test_background_repair_drops_body_words(workflow, nsfw):
+    scene = "smile, medium breasts, (ass:1.2), stomach, collarbone, bare_feet, city street, night, best quality"
+    words = repair_text(workflow, "back", "foo, 1girl", scene, nsfw=nsfw)
+    assert words == ["city street", "night", "best quality", "no humans", "scenery", "highly detailed"]
+
+
 def test_repair_does_not_leave_half_a_bracket(workflow):
     words = repair_text(workflow, "face", "foo, (long hair, white dress:1.2), (red eyes:1.1), name \\(game\\)")
     assert "long hair" in words and "(red eyes:1.1)" in words and "name \\(game\\)" in words
