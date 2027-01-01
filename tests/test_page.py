@@ -501,3 +501,79 @@ def test_lora_shows_the_name_from_its_txt(open_phone, monkeypatch):
     assert "小红" not in page.input_value("#character")
     page.click("#roleAdd")
     assert page.locator("#order .chip").first.inner_text().endswith("小红")
+
+
+# ---------- 自动发现新版本 ----------
+
+@pytest.fixture
+def release(open_phone):
+    """装着正式版的电脑。改 found["latest"] 就是又发布了新版，found["asked"] 是查过几次。"""
+    found = {"latest": "1.0.2", "asked": 0}
+
+    def answer(route):
+        new = found["latest"] != "1.0.1"
+        found["asked"] += 1
+        route.fulfill(json={"state": "new" if new else "latest", "version": "1.0.1", "latest": found["latest"], "restart": False,
+                            "news": [{"version": found["latest"], "date": "", "notes": ["something"]}] if new else []})
+
+    def make(**storage):
+        phone = open_phone()
+        phone.context.route("**/m/api/version", lambda r: r.fulfill(json={"version": "1.0.1", "restart": False}))
+        phone.context.route("**/m/api/update/check", answer)
+        for key, value in storage.items():
+            phone.page.evaluate("([k, v]) => localStorage.setItem(k, JSON.stringify(v))", [key, value])
+        phone.open()
+        phone.page.wait_for_function("document.querySelector('#version').textContent.includes('1.0.1')")
+        return phone
+
+    make.found = found
+    return make
+
+
+def hours_ago(hours):
+    import time
+    return int((time.time() - hours * 3600) * 1000)
+
+
+def test_new_version_pops_up_by_itself(release):
+    page = release(updateChecked=hours_ago(2)).page
+    page.wait_for_selector("#updateBox[open] >> text=v1.0.2 更新")
+
+
+def test_second_release_on_the_same_day_is_found_without_reloading(release):
+    release.found["latest"] = "1.0.1"
+    phone = release(updateChecked=hours_ago(0.2))
+    phone.page.wait_for_timeout(300)
+    assert release.found["asked"] == 0, "一小时内查过，不用再查"
+    release.found["latest"] = "1.0.3"
+    phone.page.evaluate("t => localStorage.updateChecked = t", hours_ago(1.5))
+    phone.come_back()   # 切走又切回来，没有断线，也没有刷新
+    phone.page.wait_for_selector("#updateBox[open] >> text=v1.0.3 更新")
+
+
+def test_not_now_only_silences_that_version(release):
+    phone = release(updateChecked=hours_ago(2))
+    page = phone.page
+    page.wait_for_selector("#updateBox[open]")
+    page.click("#noticeLater")
+    phone.open()
+    page.wait_for_timeout(1500)
+    assert not page.is_visible("#updateBox")
+    release.found["latest"] = "1.0.3"
+    page.evaluate("t => localStorage.updateChecked = t", hours_ago(2))
+    phone.open()
+    page.wait_for_selector("#updateBox[open] >> text=v1.0.3 更新")
+
+
+def test_failed_check_is_not_repeated_right_away(release):
+    release.found["latest"] = "1.0.1"
+    phone = release()
+    asked = []
+    phone.context.route("**/m/api/update/check", lambda r: (asked.append(1), r.fulfill(json={"state": "offline", "version": "1.0.1", "restart": False})))
+    phone.page.evaluate("t => localStorage.updateChecked = t", hours_ago(2))
+    phone.open()
+    phone.wait(lambda: asked)
+    for _ in range(3):
+        phone.come_back()
+    phone.page.wait_for_timeout(300)
+    assert len(asked) == 1

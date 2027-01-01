@@ -1,8 +1,10 @@
-// 版本和更新：每天悄悄查一次，有新版就弹出公告，并在“设置”上点个小圆点。要不要装由用户决定
+// 版本和更新：页面开着时每小时悄悄查一次，有新版就弹出公告，并在“设置”上点个小圆点。要不要装由用户决定
 const $ = (id) => document.getElementById(id);
-const DAY = 24 * 3600 * 1000;
+const MINUTE = 60 * 1000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 let use = {};       // 外面给的 busy()、restart(做完之后)、reload()
 let next = "";      // 按钮现在做什么："" 检查，"install" 安装，"restart" 重启
+let latest = "";    // 查到的最新版本号
+let tried = 0;      // 上次自己去查是什么时候。没查成的话隔一会儿再试，不连着试
 
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 存不了就下次再说 */ } };
@@ -40,7 +42,10 @@ const news = (all) => $("updateNews").replaceChildren(...list(all, (v) => `${v.v
 // 打开页面时弹的公告。正锁着、或者开着别的窗口就等一等，不抢
 let waiting = 0;
 function announce(r) {
-  if (read("updateMute") || ago("updateLater") < DAY) return;
+  latest = r.latest;
+  // 点过“暂不更新”的，这个版本一天内不再弹；又出了更新的版本还是要弹
+  const later = read("updateLater");
+  if (read("updateMute") || (later?.version === r.latest && Date.now() - later.time < DAY)) return;
   clearInterval(waiting);
   const pop = () => {
     if (document.querySelector("dialog[open]") || document.documentElement.classList.contains("locked")) return;
@@ -82,6 +87,7 @@ async function check(quiet) {
     write("updateChecked", Date.now());
     write("updateFound", r.state === "new" ? r : null);   // 记下来，下次打开不用再查也知道有新版
   }
+  else if (quiet) return;   // 自己查的没查成就当没查过，已经显示的不动
   show(r, quiet);
   if (quiet && r.state === "new") announce(r);
 }
@@ -107,13 +113,24 @@ export async function connected() {
     show({ ...now, state: "" }, true);
     if ($("updateGo").hidden) return say(WRONG.dev);
     if (next) return;
-    if (ago("updateChecked") > DAY) return await check(true);
     if (found?.version === now.version) { show(found, true); announce(found); }
+    await look();
   } catch { /* 没查成，下次再说 */ }
+}
+
+// 到时间了就查一次。开发版、等着重启、正在安装、页面没在看的时候都不查
+async function look() {
+  if (document.hidden || $("updateGo").hidden || $("updateGo").disabled || next === "restart") return;
+  if (ago("updateChecked") < HOUR || Date.now() - tried < 10 * MINUTE) return;
+  tried = Date.now();
+  await check(true).catch(() => {});
 }
 
 export function start(actions) {
   use = actions;
+  // 页面一直开着，或者切走又切回来，也要能发现新版
+  setInterval(look, 10 * MINUTE);
+  document.addEventListener("visibilitychange", look);
   const act = async () => {
     const buttons = [$("updateGo"), $("noticeGo"), $("noticeLater")];
     for (const b of buttons) b.disabled = true;
@@ -129,7 +146,7 @@ export function start(actions) {
   $("noticeLater").onclick = () => {
     if (next === "install") {
       if ($("noticeNever").checked) write("updateMute", true);
-      else write("updateLater", Date.now());
+      else write("updateLater", { version: latest, time: Date.now() });
     }
     $("updateAsk").checked = !read("updateMute");
     $("updateBox").close();
