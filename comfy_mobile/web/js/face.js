@@ -135,6 +135,7 @@ function draw() {
   Object.assign($("faceStage").style, { left: `${s.left - base.left}px`, top: `${s.top - base.top}px`, width: `${s.w}px`, height: `${s.h}px` });
   $("faceBox").hidden = $("facePeek").hidden = !local || !box;
   $("faceFixGo").disabled = local && !box;
+  $("faceFixGo").textContent = $("faceFixGo").disabled ? "先框住要修的地方" : "开始修";
   $("faceText").textContent = hint();
   for (const input of $("faceWho").querySelectorAll("input")) input.checked = Number(input.value) === whoNow();
   if (!local || !box) return;
