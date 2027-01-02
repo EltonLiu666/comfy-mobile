@@ -447,6 +447,83 @@ def test_background_is_picked_next_to_the_body_groups(open_phone, server, old_im
     assert not [n for n in server.prompts[-1]["prompt"].values() if n["class_type"] == "LoraLoader"]
 
 
+@pytest.mark.parametrize("enabled,kind", [(True, "private"), (False, "private"), (True, "face")])
+def test_logic_repair_after_previous_repair(open_phone, server, enabled, kind):
+    # 从图片里读回上次的框，在面板里发起逻辑重修，提交的工作流要跟 NSFW 开关和上次的部位一致
+    server.images.append({"name": "old.png", "params": OLD})
+    phone = open_phone()
+    page = phone.page
+    if enabled:
+        page.click("#settingsOpen")
+        page.locator("#features label", has_text="启用NSFW").click()
+        page.click("#settingsClose")
+    box = {"x": 300, "y": 500, "w": 140, "h": 120, "width": 832, "height": 1216, "who": 0, "power": 1}
+    first = {**box, "kind": "union", "nsfw": True} if kind == "private" else {**box, "kind": "face"}
+    server.save_picture(page.evaluate("""async (b) => { const w = await import('/m/js/workflow.js');
+        return w.buildFix({ ...w.DEFAULTS, ckpt: 'x', lora: '' }, 'old.png', b, 1); }""", first))
+    phone.open_first_image()
+    page.click("#face")
+    if enabled:
+        page.click('#faceGroup [data-group="logic"]')
+    else:
+        page.click("#faceWhat label:has([value=logic])")
+    page.wait_for_selector("text=已找到上次修复的框")
+    assert page.is_hidden("#facePower") and page.is_hidden("#faceWho")
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    g = server.prompts[-1]["prompt"]
+    check(g)
+    text = g["3"]["inputs"]["text"]
+    assert g["64"]["inputs"]["denoise"] == 0.45
+    assert not [n for n in g.values() if n["class_type"] == "LoraLoader"]
+    if enabled and kind == "private":
+        assert "anatomically correct" in text and "seamless blending" not in text
+        assert g["61"]["inputs"]["width"] == 576
+    else:
+        assert "seamless blending" in text and "consistent lighting" in text
+        assert "anatomically correct" not in text
+        assert g["83"]["inputs"]["operation"] == "subtract"
+        assert g["61"]["inputs"]["width"] == 384
+        crop = g["61"]["inputs"]
+        outer = g["82"]["inputs"]
+        assert (crop["x"] + outer["left"], crop["y"] + outer["top"]) == (300, 500)
+    previous = page.evaluate("""async (g) => { const w = await import('/m/js/workflow.js'); return w.previousRepair(g); }""", g)
+    assert previous["from"] == ("private" if enabled and kind == "private" else "other")
+    if not (enabled and kind == "private"):
+        assert previous["box"] == {k: box[k] for k in ("x", "y", "w", "h")}
+
+
+@pytest.mark.parametrize("kind", ["private0", "private1", "private2", "private3", "face"])
+def test_task_list_names_the_repaired_part(open_phone, server, kind):
+    server.images.append({"name": "old.png", "params": OLD})
+    phone = open_phone()
+    page = phone.page
+    page.click("#settingsOpen")
+    page.locator("#features label", has_text="启用NSFW").click()
+    page.click("#settingsClose")
+    phone.open_first_image()
+    page.click("#face")
+    if kind == "face":
+        page.click('#faceGroup [data-group="normal"]')
+        page.click('#faceWhat label:has([value="face"])')
+        expected = "修复 脸和头发"
+    else:
+        page.click('#faceGroup [data-group="private"]')
+        page.locator("#facePrivate label").nth(int(kind[-1])).click()
+        expected = "修复 私处"
+    page.wait_for_timeout(200)
+    stage = page.locator("#faceStage").bounding_box()
+    page.mouse.click(stage["x"] + stage["width"] * 0.5, stage["y"] + stage["height"] * 0.5)
+    page.click("#faceFixGo")
+    phone.wait(lambda: server.prompts)
+    page.wait_for_selector("#facePanel", state="hidden")
+    page.click("#tasksOpen")
+    page.wait_for_selector("#tasksMine li")
+    title = page.locator("#tasksMine li b").first.inner_text()
+    assert title.split("#")[0] == "alpha、bravo · " + expected
+    task = server.prompts[-1]["extra_data"]["mobile_task"]
+    assert task["label"] == expected
+
 @pytest.mark.parametrize("everything", [False, True])
 def test_nsfw_switch_is_off_by_default(open_phone, everything):
     phone = open_phone(everything=everything)

@@ -593,7 +593,8 @@ face.start({
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}。${b.kind === "whole" ? "" : "角色选“不选”就能修，只是不用它"}`;
     b.trigger = triggers(notes[people(used)[b.who]?.lora]);
     try {
-      const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params, taskName(used, ["修复", REPAIR[b.kind]].filter(Boolean).join(" ")));
+      const part = privateFix(b) ? "私处" : REPAIR[b.kind];   // 任务列表里的私处修复用中性的名字
+      const id = await api.submit(buildFix(used, shot.name, b, newSeed()), shot.params, taskName(used, ["修复", part].filter(Boolean).join(" ")));
       if (!jobs.length) total = done = 0;
       twoPass[id] = false;
       jobs.push(id);
