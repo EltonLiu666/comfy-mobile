@@ -5,31 +5,29 @@ import { scale } from "./zoom.js";
 import { fixArea, people, PRIVATE, privateTier, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
-// 私处修复的选项单独放一排，和常规部位共用 faceWhat 这个名字
-const chosen = (id) => (id === "faceWhat" ? $("faceLocal") : $(id)).querySelector(":checked").value;
-const isPrivate = (kind) => Object.hasOwn(PRIVATE, kind);
-const privateNow = () => !whole() && isPrivate(chosen("faceWhat"));
-const group = () => privateNow() ? "private" : "normal";
-const privateLogic = () => logic() && on("nsfw") && Boolean(previous?.private);
+const chosen = (id) => $(id).querySelector(":checked").value;
 const whole = () => chosen("faceMode") === "whole";
-const logic = () => !whole() && chosen("faceWhat") === "logic";   // 只修上次的框和周围接不上的地方
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
 const LEAST = 64;    // 框最小多少像素（原图）
 const NEAR = 26;     // 离角多近算按住了角（屏幕）
 const TAP = 8;       // 手指动得比这少就算点一下
-const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, body: 0.45, back: 0.4, logic: 0.32, penis: 0.18, pussy: 0.16, nipples: 0.14, union: 0.2 };   // 点一下时框多大，占短边几成
+const SIZES = { face: 0.32, hand: 0.2, leg: 0.4, body: 0.45, back: 0.4, penis: 0.18, pussy: 0.16, nipples: 0.14, union: 0.2 };   // 点一下时框多大，占短边几成
 
 let use = {};        // 外面给的 start(选项)，返回要显示的错误，成功返回空
 let shot = null;     // 正在修的那张，null 就是没在修
 let box = null;      // 框的位置 { x, y, w, h }，原图像素
-let manual = null;   // 手动选的角色，-1 是不选；null 是按框的位置自动认
-let previous = null; // 这张图上次修的框
-let privateManual = -1;   // 私处修复默认不选角色
-let powers = { normal: 1, private: 1 };   // 常规修复和私处修复各记各的档位
 let cutout = "";     // 认人用的模型，有它修背景时就不会动到人
 let saved = null;    // 手指按下去之前的框，变成双指缩放时退回去
 let drag = null;     // 手指正在做什么
+let group = "normal";                 // 选中的是哪一类：normal、private、back、logic，空着是都收着
+let last = { normal: "face", private: "penis" };   // 每一类上次选的部位
+let manual = { normal: null, private: null };      // 手动选的角色，-1 是不选；null 是自动
+let powers = { normal: 1, private: 1 };            // 常规修复和私处修复各记各的档位，默认都是标准
+const powerGroup = () => !whole() && isPrivate(kindNow()) ? "private" : "normal";
+let logic = false;   // 正在做逻辑重修
+let previous = null;   // 上一次区域修复：{ box, from }，from 是 private 或 other；没有记录就是 null
+let logicTouched = false;   // 进入逻辑重修后，用户自己改过框
 
 const full = () => ({ W: $("big").naturalWidth, H: $("big").naturalHeight });
 
@@ -58,7 +56,7 @@ function between(a, b) {
 }
 
 function around(p) {
-  const { W, H } = full(), size = Math.max(Math.min(W, H) / scale() * SIZES[chosen("faceWhat")], LEAST);   // 放大了看的时候，点一下的框也小一些
+  const { W, H } = full(), size = Math.max(Math.min(W, H) / scale() * SIZES[kindNow()], LEAST);   // 放大了看的时候，点一下的框也小一些
   return { x: clamp(p.x - size / 2, 0, W - size), y: clamp(p.y - size / 2, 0, H - size), w: size, h: size };
 }
 
@@ -66,6 +64,7 @@ const corners = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b
 
 // 按下去的地方：角上是改大小，框里是移动，框外是重新画
 function grab(e) {
+  if (!logic && folded()) { drag = null; return; }
   const p = at(e), from = { x: e.clientX, y: e.clientY };
   if (box) {
     const k = shown().k, near = Math.min(NEAR, Math.max(Math.min(box.w, box.h) * k / 3, 12));
@@ -83,64 +82,97 @@ function grab(e) {
 }
 
 function moved(e) {
+  if (!drag) return;
   const p = at(e), { W, H } = full();
   if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) >= TAP) drag.real = true;
   if (!drag.real) return;
-  if (box) delete box.found;   // 自己动过了，就不是自动框上的
   if (drag.does === "new") box = between(drag.start, p);
+  if (logic) logicTouched = true;
   if (drag.does === "size") box = between(drag.fixed, { x: clamp(p.x + drag.off.x, 0, W), y: clamp(p.y + drag.off.y, 0, H) });
   if (drag.does === "move") Object.assign(box, { x: clamp(p.x + drag.off.x, 0, W - box.w), y: clamp(p.y + drag.off.y, 0, H - box.h) });
   draw();
 }
 
+const isPrivate = (kind) => Object.hasOwn(PRIVATE, kind);
+const kindNow = () => {
+  const kind = document.querySelector('input[name="faceWhat"]:checked')?.value ?? "face";
+  return isPrivate(kind) && !on("nsfw") ? "face" : kind;
+};
+const folded = () => on("nsfw") && !whole() && !group;
 const many = () => shot.params.others.length > 0;
+const category = () => isPrivate(kindNow()) ? "private" : "normal";
 
-// 背景和逻辑重修跟角色没关系；单人又没有 LoRA 的也没得选
-const asks = () => !whole() && !logic() && chosen("faceWhat") !== "back" && (many() || Boolean(people(shot.params)[0].lora));
+// 多人都显示；单人有 LoRA 也显示，可以选“不选”。背景不选人
+const asks = () => !whole() && kindNow() !== "back" && (many() || Boolean(people(shot.params)[0].lora));
 
 // 按站位分开画的，看框在哪一块就知道是谁
 function autoWho() {
-  const { order, apart } = shot.params;
-  if (!box || !apart) return 0;
-  return order[Math.min(Math.floor((box.x + box.w / 2) / full().W * order.length), order.length - 1)];
+  const p = shot.params;
+  if (!box || !p.apart) return 0;
+  const { W } = full(), x = Math.floor(box.x), w = Math.floor(box.w);
+  const slot = Math.min(Math.floor((x + w / 2) / W * p.order.length), p.order.length - 1);
+  return p.order[slot];
 }
-const whoNow = () => (logic() ? -1 : privateNow() ? (asks() ? privateManual : -1) : asks() ? manual ?? autoWho() : autoWho());
+
+function whoNow() {
+  if (kindNow() === "back") return autoWho();
+  const c = category();
+  if (manual[c] !== null && asks()) return manual[c];
+  return c === "private" ? -1 : autoWho();
+}
+
+function syncWho() {
+  const who = whoNow();
+  for (const input of $("faceWho").querySelectorAll("input")) input.checked = Number(input.value) === who;
+}
 
 // 送去修的选项
 function options() {
   const { W, H } = full();
-  const all = { kind: whole() ? "whole" : chosen("faceWhat"), width: W, height: H, power: Number(chosen("facePower")) };
-  // NSFW 开关关着时，送去修的选项和原来一样
-  if (on("nsfw")) all.nsfw = true;
+  // 成人内容开没开，只放进修图的选项里，不写进图片存的参数
+  if (logic) {
+    const b = Object.fromEntries(Object.entries(box ?? { x: 0, y: 0, w: 0, h: 0 }).map(([k, v]) => [k, Math.floor(v)]));
+    // 只有上一次是私处修复、并且开关开着，才走私处那套；否则用原图提示词融合
+    const logicFrom = on("nsfw") && previous?.from === "private" ? "private" : "other";
+    return { kind: "logic", width: W, height: H, power: 1, nsfw: on("nsfw"), logicFrom, ...b, who: -1 };
+  }
+  const kind = whole() ? "whole" : kindNow();
+  const all = { kind, width: W, height: H, power: Number(chosen("facePower")), nsfw: on("nsfw") };
   if (whole()) return all;
-  if (privateLogic()) all.logicFrom = "private";
-  if (all.kind === "back") all.cutout = cutout;
-  return { ...all, ...Object.fromEntries(["x", "y", "w", "h"].map((k) => [k, Math.floor(box[k])])), who: whoNow() };
+  const b = Object.fromEntries(Object.entries(box).map(([k, v]) => [k, Math.floor(v)]));
+  if (kind === "back") b.cutout = cutout;
+  return { ...all, ...b, who: whoNow() };
 }
 
 const backHint = (times) => (cutout ? "人会自动避开，只重画背景，可以放心框大一点"
   : `${times < 1.3 ? "" : `会放大 ${times.toFixed(1)} 倍重画，`}框里有人的话也会被改到，框的时候避开人`) + "。拖角改大小，拖中间移动";
 
 function hint() {
+  if (logic) {
+    if (!box) return "在图上点一下，或者按住拖一个框，框住上次修好的地方";
+    const area = fixArea(options());
+    const found = previous?.box ? "已找到上次修复的框。" : "";
+    return found + "会修周围 " + area.w + "×" + area.h + " 的范围，强度 0.45，不加载 LoRA。拖角改大小，拖中间移动";
+  }
   if (whole()) return "整张重画一遍，更细更清楚，小地方会有点变化。比局部慢";
-  if (!box) return logic() ? "修过的地方和周围接不上时用。框住上次修的地方" : "在图上点一下，或者按住拖一个框";
-  if (privateLogic()) return (box.found ? "已框住上次私处修复的地方。" : "") + "会重画周围较大的一块，让修好的地方和周围接得上。拖角改大小，拖中间移动";
-  if (logic()) return `${box.found ? "已框住上次修的地方。" : ""}会重画框边缘的一圈，让里外接得上。拖角改大小，拖中间移动`;
-  const o = options(), times = fixArea(o).k;
-  const who = !asks() ? "" : o.who === -1 ? "，不用角色的 LoRA" : many() ? `，修的是 ${names(shot.params)[o.who]}` : "";
-  if (privateNow()) {
+  if (folded()) return "先选“常规身体”、“私处”、“背景”或“逻辑重修”";
+  if (!box) return "在图上点一下，或者按住拖一个框";
+  const o = options(), area = fixArea(o), times = area.k;
+  const who = o.kind === "back" ? "" : o.who === -1 ? "，不选角色" : many() ? "，修的是 " + names(shot.params)[o.who] : "";
+  // 私处修复说明裁剪范围和所选档位
+  if (isPrivate(o.kind)) {
     const tier = privateTier(o);
-    return tier.name + "：" + tier.about + "。强度 " + tier.denoise + "，不加载 LoRA。拖角改大小，拖中间移动";
+    return tier.name + "：" + tier.about + "。参考周围 " + area.w + "×" + area.h + " 的范围，只重画框里，强度 " + tier.denoise + "，不加载 LoRA" + who + "。拖角改大小，拖中间移动";
   }
   if (o.kind === "back") return backHint(times);
-  return times < 1.3 ? `框太大，放大不了多少，收小一点更清楚${who}` : `会放大 ${times.toFixed(1)} 倍重画${who}。拖角改大小，拖中间移动`;
+  return times < 1.3 ? "框太大，放大不了多少，收小一点更清楚" + who : "会放大 " + times.toFixed(1) + " 倍重画" + who + "。拖角改大小，拖中间移动";
 }
 
 // 选项收起来以后，用一行字说明现在选的是什么
 function summary() {
   const name = (id) => $(id).querySelector(":checked").closest("label").textContent.trim();
   if (whole()) return ["全局修复", name("facePower")].join(" · ");
-  const part = document.querySelector('input[name="faceWhat"]:checked').closest("label").textContent.trim();
+  const part = logic ? "逻辑重修" : folded() ? "还没选要修哪里" : document.querySelector('input[name="faceWhat"]:checked').closest("label").textContent.trim();
   return [part, ...["faceWho", "facePower"].filter((id) => !$(id).hidden).map(name)].join(" · ");
 }
 
@@ -154,14 +186,14 @@ function tuck(away) {
 
 function draw() {
   if (!shot) return;
-  const local = !whole(), s = shown(), base = $("viewer").getBoundingClientRect();
+  const local = logic || !whole(), s = shown(), base = $("viewer").getBoundingClientRect();
   $("faceStage").hidden = !local;
   Object.assign($("faceStage").style, { left: `${s.left - base.left}px`, top: `${s.top - base.top}px`, width: `${s.w}px`, height: `${s.h}px` });
   $("faceBox").hidden = $("facePeek").hidden = !local || !box;
-  $("faceFixGo").disabled = local && !box;
-  $("faceFixGo").textContent = $("faceFixGo").disabled ? "先框住要修的地方" : "开始修";
+  $("faceFixGo").disabled = local && (!box || (!logic && folded()));
+  $("faceFixGo").textContent = local && !logic && folded() ? "先选要修哪里" : local && !box ? "先框住要修的地方" : "开始修";
   $("faceText").textContent = hint();
-  for (const input of $("faceWho").querySelectorAll("input")) input.checked = Number(input.value) === whoNow();
+  if (local) syncWho();
   $("faceSum").textContent = summary();
   if (!local || !box) return;
   Object.assign($("faceBox").style, { left: `${box.x * s.k}px`, top: `${box.y * s.k}px`, width: `${box.w * s.k}px`, height: `${box.h * s.k}px` });
@@ -173,47 +205,82 @@ function draw() {
 
 // 切换局部、全局，或者换了部位
 function pick() {
-  // 开关关着时不留私处选项
-  if (!on("nsfw") && isPrivate(chosen("faceWhat"))) $("faceWhat").querySelector("input").checked = true;
-  $("facePrivate").hidden = !on("nsfw");
-  for (const input of $("facePower").querySelectorAll("input")) input.checked = Number(input.value) === powers[group()];
+  const adult = on("nsfw");
+  if (!adult) {
+    group = "normal";
+    if (isPrivate(document.querySelector('input[name="faceWhat"]:checked')?.value ?? "")) setKind("face");
+  }
+  $("facePanel").classList.toggle("adult", adult && !whole());
   $("faceLocal").hidden = whole();
-  $("faceWho").hidden = !asks();
-  $("facePower").hidden = logic();   // 强度是固定的
+  $("faceGroup").hidden = !adult;
+  $("faceWhat").hidden = Boolean(adult && group !== "normal");
+  $("facePrivate").hidden = !(adult && group === "private");
+  // 开了 NSFW 时，背景、逻辑重修用分类那一排的按钮，部位列表里的藏起来
+  for (const choice of $("faceWhat").querySelectorAll("[data-outside]")) choice.hidden = adult;
+  for (const button of $("faceGroup").querySelectorAll("button")) {
+    if (button.dataset.group === "logic") button.setAttribute("aria-pressed", String(logic));
+    else if (button.dataset.group === "back") button.setAttribute("aria-pressed", String(!logic && group === "back"));
+    else button.setAttribute("aria-expanded", String(!logic && button.dataset.group === group));
+  }
+  $("faceWho").hidden = logic || !asks();
+  // 逻辑重修强度固定 0.45，隐藏轻修、标准、重画；其他修复仍显示档位
+  $("facePower").hidden = logic;
+  if (!logic) $("facePower").querySelectorAll("input")[powers[powerGroup()]].checked = true;
+  syncWho();
   requestAnimationFrame(draw);   // 面板高度变了，图片会跟着缩放
+}
+
+function setKind(kind) {
+  for (const input of document.querySelectorAll('input[name="faceWhat"]')) input.checked = input.value === kind;
 }
 
 export const active = () => Boolean(shot);
 
-// 选了逻辑重修，又还没框，就先框住上次修的地方
-function useBefore() {
-  if (logic() && !box && previous) box = { x: previous.x, y: previous.y, w: previous.w, h: previous.h, found: true };
-}
-
-// 上次修的框要从图片里读，晚一点才知道
-export function found(target, before) {
-  if (shot?.name !== target.name) return;
-  previous = before;
-  useBefore();
-  draw();
-}
-
 export function open(target) {
+  logic = false;
+  previous = null;
+  logicTouched = false;
+  $("faceMode").hidden = false;
   shot = { ...target, params: upgrade(target.params) };
-  box = drag = manual = previous = null;
-  privateManual = -1;
+  box = drag = null;
+  group = on("nsfw") ? "" : "normal";
+  last = { normal: "face", private: "penis" };
+  manual = { normal: null, private: null };
   powers = { normal: 1, private: 1 };
-  for (const id of ["faceMode", "faceWhat"]) $(id).querySelector("input").checked = true;
-  $("faceWho").replaceChildren(...[...names(shot.params), "不选"].map((name, i, all) => {
+  $("faceMode").querySelector("input").checked = true;
+  setKind("face");
+  const choices = [...names(shot.params).map((name, i) => [name, i]), ["不选", -1]];
+  $("faceWho").replaceChildren(...choices.map(([name, i]) => {
     const label = document.createElement("label");
-    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "faceWho", value: i === all.length - 1 ? -1 : i }), Object.assign(document.createElement("span"), { textContent: name }));
+    label.title = name;
+    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "faceWho", value: i, checked: !i }), Object.assign(document.createElement("span"), { textContent: name }));
     return label;
   }));
+  $("faceWho").classList.toggle("crowded", choices.length > 4);
   $("facePower").querySelectorAll("input")[1].checked = true;
   $("viewActions").hidden = true;
   $("facePanel").hidden = false;
   tuck(false);   // 刚打开要先选修哪里
   pick();
+}
+
+// 打开修复面板后，从这张图保存的工作流里读到的上一次修复
+export function setPrevious(found) {
+  previous = found;
+  if (logic && found?.box && !logicTouched && !box) box = { ...found.box };
+  if (logic) draw();
+}
+
+function enterLogic() {
+  logic = true;
+  logicTouched = false;
+  group = "logic";
+  if (previous?.box) box = { ...previous.box };
+  pick();
+}
+
+function leaveLogic() {
+  logic = false;
 }
 
 export function setCutout(name) { cutout = name; draw(); }
@@ -230,7 +297,9 @@ export function letGo() {
 }
 
 export function close() {
-  shot = box = drag = previous = null;
+  logic = false;
+  $("faceMode").hidden = false;
+  shot = box = drag = null;
   $("viewActions").hidden = false;
   $("facePanel").hidden = $("faceStage").hidden = true;
 }
@@ -248,24 +317,48 @@ export function start(actions) {
   stage.addEventListener("pointermove", (e) => { if (drag && e.isPrimary) moved(e); });
   stage.addEventListener("pointerup", (e) => {
     if (!drag || !e.isPrimary) return;
-    if (!drag.real && drag.does === "new") { box = around(drag.start); draw(); }
+    if (drag && !drag.real && drag.does === "new") { box = around(drag.start); if (logic) logicTouched = true; draw(); }
     drag = null;
   });
   stage.addEventListener("pointercancel", () => { drag = null; });
-  $("faceMode").onchange = pick;
-  $("facePower").onchange = () => { powers[group()] = Number(chosen("facePower")); draw(); };
-  $("faceWhat").onchange = $("facePrivate").onchange = () => {
-    if (box?.found && !logic()) box = null;   // 自动框上的，换别的部位就不算了
-    useBefore();
+  $("faceMode").onchange = () => { if (whole()) leaveLogic(); pick(); };
+  $("facePower").onchange = () => {
+    powers[powerGroup()] = Number(chosen("facePower"));
+    draw();
+  };
+  $("faceWhat").onchange = $("facePrivate").onchange = (e) => {
+    if (e.target.value === "logic") { enterLogic(); return; }
+    leaveLogic();
+    last[isPrivate(e.target.value) ? "private" : "normal"] = e.target.value;
     pick();
   };
-  // 用 click：自动认出来的那个再点一次，也算手动选了
-  $("faceWho").onclick = (e) => { if (e.target.name === "faceWho") { if (privateNow()) privateManual = Number(e.target.value); else manual = Number(e.target.value); draw(); } };
+  // 用 click：自动选中的那个人再点一次，也算手动选了
+  $("faceWho").onclick = (e) => {
+    if (e.target.name === "faceWho") manual[category()] = Number(e.target.value);
+    pick();
+  };
+  // 点一类就展开，再点同一类就收起来
+  $("faceGroup").onclick = (e) => {
+    const button = e.target.closest("button[data-group]");
+    if (!button) return;
+    const want = button.dataset.group;
+    if (want === "logic") {
+      if (logic) { logic = false; group = ""; }
+      else enterLogic();
+      pick();
+      return;
+    }
+    leaveLogic();
+    group = group === want ? "" : want;
+    if (group) setKind(last[group] ?? group);   // 背景只有一种，直接选中
+    pick();
+  };
   $("big").addEventListener("load", draw);
   addEventListener("resize", draw);
   $("faceTuck").onclick = () => tuck(!$("facePanel").classList.contains("tucked"));
   $("faceCancel").onclick = close;
   $("faceFixGo").onclick = async () => {
+    if ((!logic && folded()) || ((logic || !whole()) && !box)) return;
     $("faceFixGo").disabled = true;
     const text = await use.start(shot, options());
     if (text) { $("faceText").textContent = text; $("faceFixGo").disabled = false; }

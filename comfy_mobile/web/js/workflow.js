@@ -15,12 +15,11 @@ export const DEFAULTS = {
   seed: 0, lock: false, hires: false,
 };
 
-// 默认负面词。NSFW 开关开着时不带最后的 nsfw
+// 默认负面词。“成人内容”开着时不带最后的 nsfw
 export const defaultNegative = (nsfw) => nsfw ? DEFAULTS.negative.replace(/,\s*nsfw\s*$/, "") : DEFAULTS.negative;
 
 export const HIRES = { scale: 1.4, steps: 26, denoise: 0.35 };
 
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export const tidy = (s) => s.split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean).join(", ");
 
 // 网上的词常写成 black_gloves，认词的时候当成空格，送去画的还是原来的写法
@@ -179,7 +178,6 @@ const POSE = /\b(sitting|standing|lying|walking|running|leaning|kneeling|squatti
 const PERSON = /\b(\d+(girl|boy)s?|solo|couple|viewer|upper body|cowboy shot|full body|portrait|close-up|hug\w*|kiss\w*|together|person|man|woman)\b/i;
 const PLAIN = /\b(quality|masterpiece)\b/i;
 
-// 轻修、标准、重画各重画多少；整张容易走样，都低一点
 // 成人内容开着时，修复才多带这些词。都只从原图的提示词里挑，原图没写的不凭空加
 const ADULT = /\b(nsfw|explicit|nude|naked|topless|bottomless|uncensored|breasts?\w*|nipples?|areolae?|cleavage|sideboob|underboob|pussy\w*|penis|testicles|erection|vaginal|anal|sex|cum\w*|ejaculat\w*|ass|butt|groin|crotch|cameltoe|spread (pussy|anus)|hetero|\w*job|fingering|masturbat\w*|straddl\w*|cowgirl\w*|missionary|doggystyle|girl on top|ahegao|orgasm\w*|afterglow|drool\w*|saliva\w*|heavy breathing|aroused|female ejaculation)\b/i;
 // 背景里连身体部位也不要
@@ -207,21 +205,18 @@ export const PRIVATE = {
     extra: /^(sex|penetration|testicles|pussy juice|pubic hair|deep penetration)$/,
   },
 };
-// 原图写了相关的词才带上，而且要对应这个部位
+// 原图有精液才带上，而且要是这个部位上的
 const CUM = /^(cum|cumdrip|creampie|ejaculation|precum|female ejaculation|cum (in|on|inside) (pussy|penis|breasts|nipples|ass|anus|body|stomach))$/;
+// 轻修、标准、重画各重画多少；整张容易走样，都低一点
 const POWER = { part: [0.35, 0.5, 0.62], whole: [0.25, HIRES.denoise, 0.5] };
-
-// b.who 是 -1 就是“不选”：不挂 LoRA，也不带任何角色的词
-const repairer = (p, b) => (b.who === -1 ? { lora: "", character: "", strength: 0 } : people(p)[b.who ?? 0]);
-
-// 私处修复只在 NSFW 开关打开时用新做法
-export const privateFix = (b) => Boolean(b.nsfw) && Object.hasOwn(PRIVATE, b.kind);
-// 上一次是私处修复，并且 NSFW 开关开着，才用私处那套逻辑重修
-const privateLogic = (b) => b.kind === "logic" && Boolean(b.nsfw) && b.logicFrom === "private";
 
 // 去掉加重的括号和数字再比对，原来的写法留着
 const bare = (w) => w.toLowerCase().replace(/[()\[\]{}]/g, "").replace(/:\s*[\d.]+$/, "").replace(/_/g, " ").trim();
 
+// b.who 是 -1 就是“不选”：不挂 LoRA，也不带任何角色的词
+const repairer = (p, b) => b.who === -1 ? { lora: "", character: "", strength: 0 } : people(p)[b.who ?? 0];
+
+// 框住的那块该写什么词。b.nsfw 是“成人内容”开着
 // 一组词一起加权 (a, b:1.2)，只挑出其中几个时会剩下半个括号，连同加重的数字一起去掉
 const even = (text) => { const plain = text.replace(/\\[()]/g, ""); return plain.split("(").length === plain.split(")").length; };
 const mend = (words) => (even(words.join(", ")) ? words
@@ -233,15 +228,6 @@ const noEyes = (words) => words.some((w) => /\b(covered eyes|closed eyes|blindfo
 
 // 框住的那块该写什么词
 function partWords(p, b) {
-  if (privateLogic(b)) {
-    const words = partWords(p, { ...b, kind: "union", nsfw: true });
-    return {
-      text: [...words.text, "correct anatomy", "anatomically correct"],
-      avoid: [...words.avoid, "extra penis", "disembodied penis", "floating", "disconnected", "bad anatomy", "extra testicles"],
-    };
-  }
-  // 逻辑重修：用原图的词，只多要一个“接得上”
-  if (b.kind === "logic") return { text: [...positivePrompt(p).split(", "), "seamless blending", "consistent lighting"], avoid: [] };
   const own = tidy(repairer(p, b).character).split(", ").filter(Boolean);
   const scene = tidy(p.scene).split(", ").filter(Boolean);
   const pick = (...kinds) => [...own, ...scene].filter((w) => PLAIN.test(spaced(w)) || kinds.some((k) => k.test(spaced(w))));
@@ -260,7 +246,11 @@ function partWords(p, b) {
     text: [...trigger, ...pick(CLOTHES, POSE, ...(adult ? [UPPER] : [])).filter((w) => !/\b(footwear|boots?|shoes?|heels|sandals|socks?)\b/i.test(spaced(w))), "close-up", "highly detailed"],
     avoid: ["bad anatomy", "extra arms", "extra limbs", "bad proportions", "deformed"],
   };
-    // 私处修复
+  // 背景不管开关，跟人、身体和成人有关的词都去掉
+  if (b.kind === "back") return {
+    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON, ADULT, BODY].some((k) => k.test(spaced(w))) || PLAIN.test(spaced(w))), "no humans", "scenery", "highly detailed"],
+    avoid: ["1girl", "1boy", "people", "face", "blurry"],
+  };
   if (adult && Object.hasOwn(PRIVATE, b.kind)) {
     const part = PRIVATE[b.kind];
     const all = [...people(p).map((r) => tidy(r.character)), tidy(p.scene)].join(", ").toLowerCase().split(", ");
@@ -285,13 +275,13 @@ function partWords(p, b) {
         union: anal ? ["ass", "anus", "penis", "body"] : ["pussy", "penis", "body"],
       }[b.kind].includes(where);
     });
-    // 原图写了相关姿势才带上，不凭空改变姿势。原图有 NSFW 上下文时，把姿势词也带上，帮助保住原来的结构
+    // 原图写了相关姿势才带上，不凭空改变姿势。有性行为上下文时，把体位词也带上，帮助保住原来的结构
     const joined = all.some((w) => /^(sex|vaginal|anal|penetration|intercourse)$/.test(bare(w)));
     const poseRe = b.kind === "nipples"
       ? /^(from side|from above|from front)$/
       : /^(spread legs|legs up|legs together|from behind|from below|from side|from front|reverse upright straddle|upright straddle|straddling|straddle|sitting on lap|sitting on person|girl on top|cowgirl position|reverse cowgirl position|missionary|doggystyle|sex from behind|all fours|on back|kneeling)$/;
     const pose = scene.filter((w) => poseRe.test(bare(w)));
-    // 有 NSFW 上下文时，补上保持原有结构的词；原图没写的部位词不凭空加
+    // 有性行为上下文时，补上插入状态的词；原图没写的部位词不凭空加
     const link = [];
     if (joined && b.kind !== "nipples") {
       link.push("sex", "penetration");
@@ -303,16 +293,19 @@ function partWords(p, b) {
       avoid: ["censored", "mosaic", "mosaic censoring", "bar censor", "convenient censoring", "bad anatomy", "bad proportions", "deformed", "text", "watermark", "signature"],
     };
   }
-  // 背景不管成人开关，跟人、身体有关的词都去掉
-  if (b.kind === "back") return {
-    text: [...scene.filter((w) => ![FACE, HAIR, HANDS, LEGS, POSE, CLOTHES, HEADWEAR, PERSON, ADULT, BODY].some((k) => k.test(spaced(w))) || PLAIN.test(spaced(w))), "no humans", "scenery", "highly detailed"],
-    avoid: ["1girl", "1boy", "people", "face", "blurry"],
-  };
   // 脸和头发一起修。方框很难只框住头发，分开修的话，框到的脸没有词可用，会走样
   return {
     text: [...own.filter((w) => HEADWEAR.test(spaced(w)) || FACE.test(spaced(w)) || !CLOTHES.test(spaced(w))), ...scene.filter((w) => FACE.test(spaced(w)) || (adult && LEWD_FACE.test(spaced(w)))), "close-up", "detailed face", ...(noEyes([...own, ...scene]) ? [] : ["detailed eyes", "beautiful eyes"]), "detailed hair"],
     avoid: noEyes([...own, ...scene]) ? [] : ["blurry eyes", "bad eyes", "asymmetrical eyes", "empty eyes"],
   };
+}
+
+// 成人内容开着、修的又是成人内容时，负面词里的 nsfw 会压掉要修的东西，只在这次修复里去掉它
+const LEWD = /\b(nsfw|nude|naked|sex|vaginal|anal|penis|pussy|nipples?|breasts?|topless|ahegao)\b/i;
+function fixNegative(p, b) {
+  const words = tidy(p.negative).split(", ").filter(Boolean);
+  const adult = b.nsfw && b.kind !== "back" && (Object.hasOwn(PRIVATE, b.kind) || LEWD.test([...people(p).map((r) => r.character), p.scene].join(", ")));
+  return (adult ? words.filter((w) => w.toLowerCase() !== "nsfw") : words).join(", ");
 }
 
 // 整张重画：就是出图时“放大重绘”的后半段，只是从旧图开始。已经放大过的不再放大
@@ -328,14 +321,8 @@ function buildWholeFix(p, name, b, seed) {
   return g;
 }
 
-// 成人内容开着、修的又是成人内容时，负面词里的 nsfw 会压掉要修的东西，只在这次修复里去掉它
-const LEWD = /\b(nsfw|nude|naked|sex|vaginal|anal|penis|pussy|nipples?|breasts?|topless|ahegao)\b/i;
-function fixNegative(p, b) {
-  const words = tidy(p.negative).split(", ").filter(Boolean);
-  const adult = b.nsfw && b.kind !== "back" && (Object.hasOwn(PRIVATE, b.kind) || LEWD.test([...people(p).map((r) => r.character), p.scene].join(", ")));
-  return (adult ? words.filter((w) => w.toLowerCase() !== "nsfw") : words).join(", ");
-}
-
+// 私处修复只在 NSFW 开关打开时用新做法
+export const privateFix = (b) => Boolean(b.nsfw) && Object.hasOwn(PRIVATE, b.kind);
 // 私处修复的三档，顺序和界面上的 轻修 / 标准 / 重画 一样
 export const PRIVATE_TIERS = [
   { name: "轻修", denoise: 0.35, spread: 6, about: "保留形状、位置和方向，只清理边缘、统一颜色和皮肤质感、增加细节",
@@ -388,85 +375,35 @@ function privateMask(g, b, a) {
 
 // 真正拿去重画的那块：比框四周多带一圈，让模型看得到周围，这一圈也用来柔和过渡，框里面就能修满。
 // 返回裁哪里、放大到多大（64 的倍数）、放大几倍
-export function fixArea(b) {
-  if (privateFix(b)) return privateArea(b);
-  if (b.kind === "logic") return logicArea(b);
-  const more = Math.round(Math.max(b.w, b.h) * 0.15);
-  const x = Math.max(b.x - more, 0), y = Math.max(b.y - more, 0);
-  const w = Math.min(b.x + b.w + more, b.width) - x, h = Math.min(b.y + b.h + more, b.height) - y;
-  const area = Math.min(Math.max(w * h, 1024 * 1024), 1.9e6);   // 至少一百万像素，太大了 4G 显存吃不消
+// 逻辑重修：以上一次的框为中心，裁出大约 576 见方，好把两人的胯部和大腿都包进去
+const LOGIC_DENOISE = 0.45;   // 中等强度，0.4 和 0.5 之间
+const logicFix = (b) => b.kind === "logic";
+// 上一次是私处修复，并且 NSFW 开关开着，才用私处那套逻辑重修；其他情况用原图的提示词做融合
+const privateLogic = (b) => logicFix(b) && Boolean(b.nsfw) && b.logicFrom === "private";
+function logicArea(b) {
+  const scale = Math.max(1, Math.min(b.width, b.height) / 832);
+  // 通用模式：边长约为上次框长边的 1.6 倍，限制在 384 到 768 之间；框本身更大时至少包住框
+  if (!privateLogic(b)) {
+    const want = Math.round(Math.max(b.w, b.h) * 1.6);
+    const side = Math.min(Math.max(want, Math.round(384 * scale)), Math.round(768 * scale));
+    const w = Math.min(b.width, Math.max(side, b.w));
+    const h = Math.min(b.height, Math.max(side, b.h));
+    const x = Math.min(Math.max(Math.round(b.x + b.w / 2 - w / 2), 0), b.width - w);
+    const y = Math.min(Math.max(Math.round(b.y + b.h / 2 - h / 2), 0), b.height - h);
+    const k = 1024 / Math.max(w, h), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
+    return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
+  }
+  const side = Math.round(576 * scale);
+  const w = Math.min(b.width, Math.max(side, b.w));
+  const h = Math.min(b.height, Math.max(side, b.h));
+  const x = Math.min(Math.max(Math.round(b.x + b.w / 2 - w / 2), 0), b.width - w);
+  const y = Math.min(Math.max(Math.round(b.y + b.h / 2 - h / 2), 0), b.height - h);
+  const area = Math.min(Math.max(w * h, 1e6), 1.9e6);
   const k = Math.sqrt(area / (w * h)), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
   return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
 }
 
-// 逻辑重修：修过的地方和周围接不上时，只重画上次那个框边缘的一圈。强度固定，太低接不上，太高又会画出新东西
-const LOGIC_DENOISE = 0.45;
-
-// 要多看一些周围：边长约为框长边的 1.6 倍，在 384 到 768 之间，图越大跟着放大；框本身更大时至少包住框
-function logicArea(b) {
-  if (privateLogic(b)) {
-    const scale = Math.max(1, Math.min(b.width, b.height) / 832);
-    const side = Math.round(576 * scale);
-    const w = Math.min(b.width, Math.max(side, b.w)), h = Math.min(b.height, Math.max(side, b.h));
-    const x = clamp(Math.round(b.x + b.w / 2 - w / 2), 0, b.width - w), y = clamp(Math.round(b.y + b.h / 2 - h / 2), 0, b.height - h);
-    const area = Math.min(Math.max(w * h, 1e6), 1.9e6);
-    const k = Math.sqrt(area / (w * h)), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
-    return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
-  }
-  const scale = Math.max(1, Math.min(b.width, b.height) / 832);
-  const side = Math.round(clamp(Math.max(b.w, b.h) * 1.6, 384 * scale, 768 * scale));
-  const w = Math.min(b.width, Math.max(side, b.w)), h = Math.min(b.height, Math.max(side, b.h));
-  const x = clamp(Math.round(b.x + b.w / 2 - w / 2), 0, b.width - w), y = clamp(Math.round(b.y + b.h / 2 - h / 2), 0, b.height - h);
-  const k = 1024 / Math.max(w, h), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
-  return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
-}
-
-// 环形遮罩：框中间约七成不动，框的边缘重画得最多，再往外逐渐减到不动
-function ringMask(g, b, a) {
-  const w = Math.max(1, Math.round(b.w * 0.7)), h = Math.max(1, Math.round(b.h * 0.7));
-  const soft = Math.max(2, Math.round(Math.min(b.w - w, b.h - h) / 2));
-  g[80] = { class_type: "SolidMask", inputs: { value: 1, width: a.w, height: a.h } };
-  g[81] = { class_type: "FeatherMask", inputs: { mask: ["80", 0], left: b.x - a.x, top: b.y - a.y, right: a.x + a.w - b.x - b.w, bottom: a.y + a.h - b.y - b.h } };
-  g[82] = { class_type: "SolidMask", inputs: { value: 1, width: w, height: h } };
-  g[83] = { class_type: "FeatherMask", inputs: { mask: ["82", 0], left: soft, top: soft, right: soft, bottom: soft } };
-  g[84] = { class_type: "MaskComposite", inputs: { destination: ["81", 0], source: ["83", 0], x: Math.round(b.x + (b.w - w) / 2) - a.x, y: Math.round(b.y + (b.h - h) / 2) - a.y, operation: "subtract" } };
-  g[85] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["63", 0], mask: ["84", 0] } };
-  g[64].inputs.latent_image = ["85", 0];
-  g[69].inputs.mask = ["84", 0];   // 贴回原图也用同一个遮罩
-  delete g[67];
-  delete g[68];
-}
-
-// 从图片里存的工作流找出上次修的框。整张修复和普通出图没有框，返回空
-export function previousBox(graph) {
-  const nodes = Object.values(graph ?? {}), crop = nodes.find((n) => n.class_type === "ImageCrop")?.inputs;
-  const paste = nodes.find((n) => n.class_type === "ImageCompositeMasked")?.inputs;
-  if (!crop || !paste) return null;
-  const mask = graph[paste.mask?.[0]];
-  const noise = nodes.some((n) => n.class_type === "SetLatentNoiseMask");
-  // 私处修复：遮罩是叠加到空遮罩上的，框要扣掉往外扩的那一圈
-  if (noise && mask?.class_type === "MaskComposite" && mask.inputs.operation === "add") {
-    const m = mask.inputs, soft = graph[m.source?.[0]]?.inputs ?? {};
-    const rect = graph[soft.mask?.[0]]?.inputs ?? {};
-    const [left, top, right, bottom] = ["left", "top", "right", "bottom"].map((k) => Number(soft[k]) || 0);
-    const width = Number(rect.width) || 0, height = Number(rect.height) || 0;
-    if (!width || !height) return null;
-    let x = m.x + left, y = m.y + top, w = width - left - right, h = height - top - bottom;
-    return { x: crop.x + x, y: crop.y + y, w: Math.max(w, 1), h: Math.max(h, 1), private: true };
-  }
-  // 私处模式的逻辑重修：遮罩盖住整块，没有 MaskComposite
-  if (noise && mask?.class_type === "FeatherMask") {
-    const text = nodes.filter((n) => n.class_type === "CLIPTextEncode").map((n) => n.inputs.text ?? "").join(", ");
-    if (text.includes("anatomically correct") && !text.includes("seamless blending"))
-      return { x: crop.x, y: crop.y, w: crop.width, h: crop.height, private: true };
-  }
-  // 羽化的宽度就是裁剪的边到框的距离。逻辑重修的遮罩多套了一层
-  const soft = (mask?.class_type === "MaskComposite" ? graph[mask.inputs.destination[0]] : mask)?.inputs ?? {};
-  const [left, top, right, bottom] = ["left", "top", "right", "bottom"].map((k) => Number(soft[k]) || 0);
-  return { x: crop.x + left, y: crop.y + top, w: Math.max(crop.width - left - right, 1), h: Math.max(crop.height - top - bottom, 1) };
-}
-
-// 私处模式的逻辑重修：遮罩盖住整个裁剪区域，四周大羽化
+// 逻辑重修的遮罩盖住整个裁剪区域，四周大羽化，让新画的部分和周围的身体、光影接上
 function logicMask(g, b, a) {
   const feather = Math.round(48 * Math.max(1, Math.min(b.width, b.height) / 832));
   const side = (gap) => gap > 0 ? Math.min(feather, Math.max(8, Math.floor(Math.min(a.w, a.h) / 3))) : 0;
@@ -481,32 +418,78 @@ function logicMask(g, b, a) {
   g[69].inputs.mask = ["82", 0];
 }
 
-// b：kind 修哪里（face 是脸和头发、hand、leg、body、back、logic、whole），框的位置 { x, y, w, h }，原图大小 { width, height }，
+// 通用模式的环形遮罩：重点重画上次框边缘内外的一圈，也就是接缝所在
+// 框中间约 70% 的区域不重画；从那里往外逐渐到 1，框边缘附近为 1，再往外到裁剪边缘逐渐到 0
+function ringMask(g, b, a) {
+  const gap = (v) => Math.max(0, Math.round(v));
+  const innerW = Math.max(1, Math.round(b.w * 0.7)), innerH = Math.max(1, Math.round(b.h * 0.7));
+  const innerX = Math.round(b.x + (b.w - innerW) / 2) - a.x, innerY = Math.round(b.y + (b.h - innerH) / 2) - a.y;
+  // 中间那块往外过渡的宽度，大约是框到 70% 内框之间的距离
+  const innerFeather = Math.max(2, Math.round(Math.min(b.w - innerW, b.h - innerH) / 2));
+  g[80] = { class_type: "SolidMask", inputs: { value: 1, width: a.w, height: a.h } };
+  // 外侧：从裁剪边缘往里过渡，到上次框的边缘达到 1
+  g[82] = { class_type: "FeatherMask", inputs: { mask: ["80", 0],
+    left: gap(b.x - a.x), top: gap(b.y - a.y),
+    right: gap(a.x + a.w - b.x - b.w), bottom: gap(a.y + a.h - b.y - b.h) } };
+  g[85] = { class_type: "SolidMask", inputs: { value: 1, width: innerW, height: innerH } };
+  g[86] = { class_type: "FeatherMask", inputs: { mask: ["85", 0], left: innerFeather, top: innerFeather, right: innerFeather, bottom: innerFeather } };
+  g[83] = { class_type: "MaskComposite", inputs: { destination: ["82", 0], source: ["86", 0], x: innerX, y: innerY, operation: "subtract" } };
+  g[84] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["63", 0], mask: ["83", 0] } };
+  g[64].inputs.latent_image = ["84", 0];
+  delete g[67];
+  delete g[68];
+  g[69].inputs.mask = ["83", 0];
+}
+
+export function fixArea(b) {
+  if (logicFix(b)) return logicArea(b);
+  if (privateFix(b)) return privateArea(b);
+  const more = Math.round(Math.max(b.w, b.h) * 0.15);
+  const x = Math.max(b.x - more, 0), y = Math.max(b.y - more, 0);
+  const w = Math.min(b.x + b.w + more, b.width) - x, h = Math.min(b.y + b.h + more, b.height) - y;
+  const area = Math.min(Math.max(w * h, 1024 * 1024), 1.9e6);   // 至少一百万像素，太大了 4G 显存吃不消
+  const k = Math.sqrt(area / (w * h)), whole64 = (v) => Math.max(Math.round(v * k / 64), 4) * 64;
+  return { x, y, w, h, toW: whole64(w), toH: whole64(h), k };
+}
+
+// b：kind 修哪里（face 是脸和头发、hand、leg、body、back、penis、pussy、nipples、union、whole），nsfw 是“成人内容”开着，框的位置 { x, y, w, h }，原图大小 { width, height }，
 // who 修第几个角色（从 0 数，-1 是不选），power 重画多少（0 到 2）
 export function buildFix(p, name, b, seed) {
   p = upgrade(p);
   if (b.kind === "whole") return buildWholeFix(p, name, b, seed);
-  // 背景跟人没关系，不挂 LoRA，免得又画出一个人。逻辑重修只管接上，也不挂
-  const { lora: own, strength: power } = repairer(p, b);
-  // 私处修复也不加载 LoRA
-  const lora = b.kind === "back" || b.kind === "logic" || privateFix(b) ? "" : own;
+  // 背景跟人没关系，不挂 LoRA，免得又画出一个人
+  const { lora: own, strength: power } = b.kind === "back" ? { lora: "", strength: 0 } : repairer(p, b);
+  // 私处修复一律不加载 LoRA；选了角色的话，只带上这个角色的相关描述
+  const lora = b.kind === "back" || privateFix(b) || logicFix(b) ? "" : own;
   const last = lora ? "2" : "1";
-  const { text, avoid } = partWords(p, b);
-  if (privateFix(b)) text.push(...privateTier(b).words);
-  // 通用逻辑重修保持原样
-  const negative = [b.kind === "logic" && !privateLogic(b) ? tidy(p.negative) : fixNegative(p, b), avoidWords(p), ...avoid];
+  // 逻辑重修沿用结合处那套从原图提取的词，再加上解剖一致的词
+  const words = privateLogic(b) ? partWords(p, { ...b, kind: "union", nsfw: true }) : partWords(p, b);
+  // 其他部位或没有记录：用原图的正面提示词，加上融合用的中性词
+  const text = privateLogic(b) ? [...words.text, "correct anatomy", "anatomically correct"]
+    : logicFix(b) ? [...tidy(positivePrompt(p)).split(", ").filter(Boolean), "seamless blending", "consistent lighting"]
+    : privateFix(b) ? [...words.text, ...privateTier(b).words] : words.text;
+  const avoid = privateLogic(b)
+    ? [...words.avoid, "extra penis", "disembodied penis", "floating", "disconnected", "bad anatomy", "extra testicles"]
+    : words.avoid;
+  const negative = logicFix(b) && !privateLogic(b)
+    ? [tidy(p.negative), avoidWords(p)]
+    : [fixNegative(p, b), avoidWords(p), ...avoid];
+  // 逻辑重修补上的负面词，前面已经有的不再重复
   if (privateLogic(b)) {
-    const seen = new Set(), kept = [];
+    const seen = new Set();
+    const kept = [];
     for (const piece of negative) {
       for (const word of tidy(piece).split(", ").filter(Boolean)) {
         const key = word.toLowerCase();
-        if (!seen.has(key)) { seen.add(key); kept.push(word); }
+        if (seen.has(key)) continue;
+        seen.add(key);
+        kept.push(word);
       }
     }
     negative.splice(0, negative.length, kept.join(", "));
   }
-  // 私处补的防文字、水印的词，负面词里已经有了就不再重复
-  if (privateFix(b)) {
+  // 私处补的防文字、水印的词，负面词里已经有了就不重复
+  if (b.nsfw && Object.hasOwn(PRIVATE, b.kind)) {
     const had = new Set(tidy(negative.slice(0, 2).join(", ")).toLowerCase().split(", "));
     negative.splice(2, avoid.length, ...avoid.filter((w) => !["text", "watermark", "signature"].includes(w) || !had.has(w)));
   }
@@ -530,11 +513,12 @@ export function buildFix(p, name, b, seed) {
     70: { class_type: "SaveImage", inputs: { images: ["69", 0], filename_prefix: `mobile/img_${stamp()}` } },
   };
   if (privateFix(b)) {
-    // 私处修复按所选档位决定重画强度，只重画遮罩里的区域
+    // 私处修复按所选档位决定重画强度，并且只重画遮罩里的区域
     g[64].inputs.denoise = privateTier(b).denoise;
     privateMask(g, b, a);
   }
-  if (b.kind === "logic") {
+  if (logicFix(b)) {
+    // 逻辑重修用中等强度。私处模式遮罩盖住扩大后的整块并大羽化；通用模式用环形遮罩
     g[64].inputs.denoise = LOGIC_DENOISE;
     if (privateLogic(b)) logicMask(g, b, a);
     else ringMask(g, b, a);
@@ -557,6 +541,51 @@ function keepPeople(g, b, a) {
   g[64].inputs.latent_image = ["95", 0];
   g[96] = { class_type: "MaskComposite", inputs: { destination: ["68", 0], source: ["94", 0], x: 0, y: 0, operation: "multiply" } };
   g[69].inputs.mask = ["96", 0];
+}
+
+
+// 从图片保存的工作流里找出上一次区域修复的框。整张修复和普通出图没有框，返回空
+// 私处修复留下 SetLatentNoiseMask 和 MaskComposite；逻辑重修留下 SetLatentNoiseMask，但没有 MaskComposite
+// 常规局部修复没有 SetLatentNoiseMask，框可以从裁剪位置和羽化宽度算回来
+export function previousRepair(graph) {
+  if (!graph || typeof graph !== "object") return null;
+  const nodes = Object.values(graph);
+  const crop = nodes.find((n) => n.class_type === "ImageCrop");
+  if (!crop) return null;
+  const c = crop.inputs;
+  const noise = nodes.find((n) => n.class_type === "SetLatentNoiseMask");
+  const placed = nodes.find((n) => n.class_type === "MaskComposite");
+  // 通用逻辑重修的环形遮罩用 subtract 合成，外侧羽化宽度就是裁剪边缘到上次框边缘的距离
+  // 修背景时遮住人用的是 multiply，框的算法一样
+  if (noise && placed && ["subtract", "multiply"].includes(placed.inputs.operation)) {
+    const outer = graph[placed.inputs.destination?.[0]];
+    const f = outer?.class_type === "FeatherMask" ? outer.inputs : {};
+    const left = Number(f.left) || 0, top = Number(f.top) || 0, right = Number(f.right) || 0, bottom = Number(f.bottom) || 0;
+    return { box: { x: c.x + left, y: c.y + top, w: Math.max(c.width - left - right, 1), h: Math.max(c.height - top - bottom, 1) }, from: "other" };
+  }
+  if (noise && placed) {
+    const rect = graph[placed.inputs.source?.[0]];
+    const solid = rect?.class_type === "FeatherMask" ? graph[rect.inputs.mask?.[0]] : rect;
+    const w = solid?.inputs?.width ?? c.width, h = solid?.inputs?.height ?? c.height;
+    const x = c.x + (placed.inputs.x ?? 0), y = c.y + (placed.inputs.y ?? 0);
+    if (rect?.class_type === "FeatherMask") {
+      // 扣掉 privateMask 往外扩的一圈：轻修和标准 6 像素，重画和没有档位的旧图 12 像素，大图按比例放大
+      // 构建时把每一边实际扩的像素记在羽化宽度里；贴着图片边缘的一边是 0，靠近边缘的一边只扩到边缘
+      const f = rect.inputs;
+      const left = Number(f.left) || 0, top = Number(f.top) || 0, right = Number(f.right) || 0, bottom = Number(f.bottom) || 0;
+      return { box: { x: x + left, y: y + top, w: Math.max(w - left - right, 1), h: Math.max(h - top - bottom, 1) }, from: "private" };
+    }
+    return { box: { x, y, w, h }, from: "private" };
+  }
+  if (noise) {
+    const text = nodes.filter((n) => n.class_type === "CLIPTextEncode").map((n) => n.inputs.text ?? "").join(", ");
+    const from = text.includes("anatomically correct") && !text.includes("seamless blending") ? "private" : "other";
+    return { box: { x: c.x, y: c.y, w: c.width, h: c.height }, from };
+  }
+  const feather = graph["68"]?.class_type === "FeatherMask" ? graph["68"] : nodes.find((n) => n.class_type === "FeatherMask");
+  const f = feather?.inputs ?? {};
+  const left = Number(f.left) || 0, top = Number(f.top) || 0, right = Number(f.right) || 0, bottom = Number(f.bottom) || 0;
+  return { box: { x: c.x + left, y: c.y + top, w: Math.max(c.width - left - right, 1), h: Math.max(c.height - top - bottom, 1) }, from: "other" };
 }
 
 // 读 LoRA 旁边的 .txt。认“触发词：”“特征词：”“强度：”“不要：”，没写这些就整段当角色词。

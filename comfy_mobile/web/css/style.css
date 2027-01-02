@@ -296,9 +296,36 @@ body:has(#same:not([hidden])) main { padding-bottom: calc(205px + env(safe-area-
 .face #faceWhat label { min-height: 44px; }
 .face #faceWhat label:nth-child(3n + 1) { border-left: 0; }
 .face #faceWhat label:nth-child(n + 4) { border-top: 1px solid var(--line); }
-/* 私处修复：NSFW 开关打开时显示这一排 */
+/* 开了 NSFW 时，背景和逻辑重修挪到分类那一排，这里只剩四个：手机上两行两列，屏幕宽就排一行 */
+.face.adult #faceWhat { grid-template-columns: repeat(2, 1fr); }
+.face.adult #faceWhat label:nth-child(n) { border: 0; }
+.face.adult #faceWhat label:nth-child(even) { border-left: 1px solid var(--line); }
+.face.adult #faceWhat label:nth-child(n + 3) { border-top: 1px solid var(--line); }
+@media (min-width: 560px) and (max-width: 899px) {
+  .face.adult #faceWhat { grid-template-columns: repeat(4, 1fr); }
+  .face.adult #faceWhat label:nth-child(n + 2) { border: 0; border-left: 1px solid var(--line); }
+}
+/* 分类：身体、私处点了展开对应的部位，背景、逻辑重修直接选中 */
+.face #faceGroup button { flex: 1 1 auto; min-height: 38px; padding: 0 2px; white-space: nowrap; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; }
+.face #faceGroup button + button { border-left: 1px solid var(--line); }
+.face #faceGroup button[aria-expanded="true"] { background: var(--violet); color: var(--on-violet); }
+.face #faceGroup button::after { content: " ▾"; font-size: .8em; }
+.face #faceGroup button[aria-expanded="true"]::after { content: " ▴"; }
+/* 背景、逻辑重修不能展开，不显示箭头 */
+.face #faceGroup button[aria-pressed]::after { content: ""; }
+.face #faceGroup button[aria-pressed="true"] { background: var(--violet); color: var(--on-violet); }
 .face #facePrivate { display: grid; grid-template-columns: repeat(4, 1fr); }
-.face #facePrivate label { min-height: 44px; }
+.face #facePrivate label { min-height: 38px; }
+.face.adult #faceWhat label, .face.adult #faceWho label, .face.adult #facePower label, .face.adult #faceMode label { min-height: 38px; }
+.face.adult .face-info { min-height: 56px; }
+.face.adult .face-info canvas { width: 52px; height: 52px; }
+/* 最多四个人加一个“不选”，名字太长就省略 */
+.face #faceWho label { min-width: 0; padding: 0 4px; overflow: hidden; white-space: nowrap; }
+.face #faceWho span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face #faceWho.crowded { display: grid; grid-template-columns: repeat(3, 1fr); }
+.face #faceWho.crowded label + label { border-left: 1px solid var(--line); }
+.face #faceWho.crowded label:nth-child(3n + 1) { border-left: 0; }
+.face #faceWho.crowded label:nth-child(n + 4) { border-top: 1px solid var(--line); }
 .face .actions { margin: 0 -4px; padding-inline: 0; }
 /* 盖在图片上接手指，长按不会弹出存图菜单 */
 .fix-stage { position: absolute; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -318,10 +345,6 @@ body:has(#same:not([hidden])) main { padding-bottom: calc(205px + env(safe-area-
 .sheet button { display: block; width: 100%; min-height: 52px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--snow); }
 .sheet .danger { color: var(--alarm); }
 .sheet button:disabled { opacity: .45; }
-/* 名字太长就省略 */
-.face #faceWho label { min-width: 0; padding: 0 4px; overflow: hidden; }
-.face #faceWho span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* 设置里某个开关打开之后才有的细项 */
 .sub-settings { margin: 4px 0 12px; padding-left: 14px; border-left: 3px solid var(--line); }
 .sub-settings .choices { margin: 6px 0 4px; }

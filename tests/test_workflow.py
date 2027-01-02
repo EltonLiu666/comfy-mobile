@@ -151,21 +151,21 @@ def test_logic_repair_redraws_only_a_ring(workflow, box):
     assert crop["x"] >= 0 and crop["y"] >= 0 and crop["x"] + crop["width"] <= 832 and crop["y"] + crop["height"] <= 1216
     assert crop["x"] <= box["x"] and crop["x"] + crop["width"] >= box["x"] + box["w"]
     assert graph["64"]["inputs"]["denoise"] == 0.45 and not nodes(graph, "LoraLoader")
-    assert graph["69"]["inputs"]["mask"] == graph["85"]["inputs"]["mask"], "重画的和贴回去的要是同一块"
-    assert all(v >= 0 for v in graph["81"]["inputs"].values() if isinstance(v, int))
+    assert graph["69"]["inputs"]["mask"] == nodes(graph, "SetLatentNoiseMask")[0]["inputs"]["mask"], "重画的和贴回去的要是同一块"
+    assert all(v >= 0 for n in nodes(graph, "FeatherMask") for v in n["inputs"].values() if isinstance(v, int))
 
 
 @pytest.mark.parametrize("kind", ["face", "back", "logic"])
 def test_the_last_box_can_be_read_back(workflow, kind):
     for box in ({"x": 300, "y": 300, "w": 200, "h": 240}, {"x": 0, "y": 900, "w": 150, "h": 316}):
-        found = workflow(FIX.replace("w.buildFix", "w.previousBox(w.buildFix") + ")", BASE, {**BOX, **box, "kind": kind, "who": 0})
-        assert found == box
+        found = workflow(FIX.replace("w.buildFix", "w.previousRepair(w.buildFix") + ")", BASE, {**BOX, **box, "kind": kind, "who": 0})
+        assert found == {"box": box, "from": "other"}
 
 
 def test_pictures_without_a_repair_have_no_box(workflow):
-    assert workflow(FIX.replace("w.buildFix", "w.previousBox(w.buildFix") + ")", BASE, {**BOX, "kind": "whole"}) is None
-    assert workflow("(w, p) => w.previousBox(w.buildWorkflow({ ...w.DEFAULTS, ...p }, 1))", BASE) is None
-    assert workflow("(w) => w.previousBox(null)") is None
+    assert workflow(FIX.replace("w.buildFix", "w.previousRepair(w.buildFix") + ")", BASE, {**BOX, "kind": "whole"}) is None
+    assert workflow("(w, p) => w.previousRepair(w.buildWorkflow({ ...w.DEFAULTS, ...p }, 1))", BASE) is None
+    assert workflow("(w) => w.previousRepair(null)") is None
 
 
 @pytest.mark.parametrize("worn", ["goggles", "covered eyes", "eyewear on head", "glasses"])
@@ -198,8 +198,8 @@ def test_background_repair_keeps_people_when_it_can_find_them(workflow):
     # 别的部位不受影响
     assert not nodes(workflow(build, BASE, {**BOX, "kind": "body", "who": 0, "cutout": "birefnet.safetensors"}), "RemoveBackground")
     # 再做逻辑重修时，还能找回这次的框
-    box = workflow("(w, g) => { const r = (w.previousBox ?? w.previousRepair)(g); return r.box ?? r; }", graph)
-    old = workflow("(w, g) => { const r = (w.previousBox ?? w.previousRepair)(g); return r.box ?? r; }", plain)
+    box = workflow("(w, g) => { const r = w.previousRepair(g); return r.box; }", graph)
+    old = workflow("(w, g) => { const r = w.previousRepair(g); return r.box; }", plain)
     assert box == old
 
 

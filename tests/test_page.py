@@ -274,12 +274,13 @@ def test_logic_repair_starts_from_the_last_box(open_phone, server, old_image):
     phone.open_first_image()
     page.click("#face")
     page.click("#faceWhat label:has([value=logic])")
-    page.wait_for_selector("text=已框住上次修的地方")
+    page.wait_for_selector("text=已找到上次修复的框")
     assert page.is_hidden("#facePower") and page.is_hidden("#faceWho")
     page.click("#faceFixGo")
     phone.wait(lambda: server.prompts)
     graph = server.prompts[-1]["prompt"]
-    soft = graph["81"]["inputs"]
+    ring = next(n for n in graph.values() if n["class_type"] == "MaskComposite")
+    soft = graph[ring["inputs"]["destination"][0]]["inputs"]   # 外面那圈，宽度就是裁剪的边到框的距离
     assert (graph["61"]["inputs"]["x"] + soft["left"], graph["61"]["inputs"]["y"] + soft["top"]) == (300, 300)
 
 

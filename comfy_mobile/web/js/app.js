@@ -15,7 +15,7 @@ import * as seed from "./seed.js";
 import * as tasks from "./tasks.js";
 import * as update from "./update.js";
 import * as zoom from "./zoom.js";
-import { DEFAULTS, avoidWords, buildFix, defaultNegative, buildWorkflow, parseNote, people, previousBox, privateFix, tidy, triggers, upgrade } from "./workflow.js";
+import { DEFAULTS, avoidWords, buildFix, buildWorkflow, defaultNegative, parseNote, people, previousRepair, privateFix, tidy, triggers, upgrade } from "./workflow.js";
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -374,7 +374,7 @@ function refreshStatus() {
 }
 
 // 任务列表里的名字：角色，再加上画面里写的词，一眼能认出是哪张
-const REPAIR = { whole: "整张", face: "脸和头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修", penis: "私处修复", pussy: "私处修复", nipples: "私处修复", union: "私处修复" };
+const REPAIR = { whole: "整张", face: "脸和头发", hand: "手、手臂", body: "身体、衣服", leg: "腿、脚", back: "背景", logic: "逻辑重修" };
 // 一个 LoRA 和内置角色都没用，就算没有角色
 const whoIsIn = (used) => (people(used).some((r) => r.lora || r.source === "known") || used.source === "known" ? roles.names(used) : []);
 function taskName(used, extra = "") {
@@ -587,7 +587,8 @@ face.start({
     // 旧图的参数可能不全；底模换过名字就用现在的
     const used = { ...DEFAULTS, ...upgrade(shot.params) };
     if (!choicesHas("ckpt", used.ckpt)) used.ckpt = p.ckpt;
-    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.who === -1 || privateFix(b) ? [] : [people(used)[b.who].lora];
+    // 私处修复不加载 LoRA，所以不用检查原来的 LoRA 还在不在
+    const need = b.kind === "whole" ? people(used).map((x) => x.lora) : b.kind === "back" || b.kind === "logic" || b.who === -1 || privateFix(b) ? [] : [people(used)[b.who].lora];
     const lost = need.find((lora) => lora && !choicesHas("lora", lora));
     if (lost) return `电脑上找不到这张图用的 LoRA：${lost}。${b.kind === "whole" ? "" : "角色选“不选”就能修，只是不用它"}`;
     b.trigger = triggers(notes[people(used)[b.who]?.lora]);
@@ -613,24 +614,49 @@ $("face").onclick = async () => {
   const shot = current;
   face.open(shot);
   api.cutout().then(face.setCutout);   // 每次都问，刚放进去的模型马上能用
-  // 图里存着工作流，读出来就知道上次修的是哪一块
-  try { face.found(shot, previousBox(await promptOf(shot))); } catch { /* 读不到就自己框 */ }
+  let found = null;
+  try { found = await previousRepairOf(shot); } catch { found = null; }
+  if (face.active() && current === shot) face.setPrevious(found);
 };
 
-const promptOf = async (shot) => readPrompt(await (await fetch(api.imageUrl(shot))).arrayBuffer());
+// 读 PNG 里的 prompt 文本块，找出上一次区域修复的框
+async function promptOf(shot) {
+  const r = await fetch(api.imageUrl(shot));
+  return r.ok ? pngPrompt(new Uint8Array(await r.arrayBuffer())) : null;
+}
+async function previousRepairOf(shot) {
+  const graph = await promptOf(shot);
+  return graph ? previousRepair(graph) : null;
+}
 
-// ComfyUI 把工作流存在 PNG 的 tEXt 块里，名字叫 prompt
-function readPrompt(buffer) {
-  const view = new DataView(buffer), latin = new TextDecoder("latin1");
-  const text = (from, size) => latin.decode(new Uint8Array(buffer, from, size));
-  if (text(1, 3) !== "PNG") return null;
-  for (let at = 8; at + 12 <= buffer.byteLength; at += 12 + view.getUint32(at)) {
-    const kind = text(at + 4, 4);
-    if (kind === "IDAT") break;   // 文字都在图像数据前面
-    if (kind === "tEXt" && text(at + 8, 7) === "prompt\0") return JSON.parse(text(at + 15, view.getUint32(at) - 7));
+function pngPrompt(bytes) {
+  if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const latin = new TextDecoder("latin1");
+  let at = 8;
+  while (at + 8 <= bytes.length) {
+    const size = view.getUint32(at), type = latin.decode(bytes.subarray(at + 4, at + 8));
+    const data = bytes.subarray(at + 8, at + 8 + size);
+    if (type === "tEXt" || type === "iTXt") {
+      const zero = data.indexOf(0);
+      const key = latin.decode(data.subarray(0, zero));
+      if (key === "prompt") {
+        let body = data.subarray(zero + 1);
+        if (type === "iTXt") {
+          if (body[0] === 1) return null;
+          body = body.subarray(2);
+          body = body.subarray(body.indexOf(0) + 1);
+          body = body.subarray(body.indexOf(0) + 1);
+        }
+        try { return JSON.parse(new TextDecoder().decode(body)); } catch { return null; }
+      }
+    }
+    if (type === "IEND") break;
+    at += 12 + size;
   }
   return null;
 }
+
 $("viewer").addEventListener("close", () => { if (face.active()) face.close(); });
 
 /* ---------- 角色 2 起 ---------- */
@@ -1141,7 +1167,7 @@ function takeOver(next, what) {
   for (const x of p.others) x.edited = true;   // 照原来的词来，别被 txt 盖掉
   const lost = roles.check(p);
   if (lost.length) notice(`找不到这些角色的 LoRA：${lost.join("、")}`);
-  // 旧图存的负面词如果还是默认值，NSFW 开关开着就同样去掉 nsfw
+  // 旧图存的负面词如果还是默认值，“成人内容”开着就同样去掉 nsfw；关着时照旧图原样
   if (features.on("nsfw")) syncNegative(true);
   fill();
   checkLora();
